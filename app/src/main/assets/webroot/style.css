@@ -395,20 +395,31 @@ header h1 {
 }
 
 .tab-menu-item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 11px;
     width: 100%;
-    padding: 11px 14px;
+    padding: 10px 14px;
     background: none;
     border: none;
     border-radius: var(--md-shape-sm);
     color: var(--md-on-surface);
     font-family: var(--md-font-body);
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 500;
     letter-spacing: .1px;
     text-align: left;
     cursor: pointer;
-    transition: background .15s;
+    transition: background .15s, color .15s, transform .12s;
+}
+.tab-menu-item .nav-icon {
+    flex-shrink: 0;
+    opacity: .72;
+    transition: opacity .15s, transform .15s;
+}
+.tab-menu-item:hover .nav-icon,
+.tab-menu-item.active .nav-icon {
+    opacity: 1;
 }
 .tab-menu-item:hover { background: var(--md-surface-5); }
 .tab-menu-item.active {
@@ -3789,9 +3800,81 @@ html.has-bg .category-group .config-item:last-child:hover::before {
     border-radius: 10px;
     font-weight: 600;
     letter-spacing: .15px;
-    transition: transform .12s ease, filter .15s ease, background-color .15s ease;
+    transition: transform .12s ease, filter .15s ease, background-color .15s ease, box-shadow .2s ease;
 }
-.btn:active { transform: scale(0.98); }
+.btn:active { transform: scale(0.97); }
+
+/* Single smart Connect / Disconnect power button */
+.btn-engine-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 156px;
+    padding: 10px 20px;
+    border: 1px solid rgba(var(--md-primary-rgb), 0.45);
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--md-primary), rgba(var(--md-primary-rgb), 0.82));
+    color: var(--md-on-primary);
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: .2px;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(var(--md-primary-rgb), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.btn-engine-toggle:hover {
+    filter: brightness(1.08);
+    box-shadow: 0 6px 22px rgba(var(--md-primary-rgb), 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transform: translateY(-1px);
+}
+.btn-engine-toggle.is-running {
+    border-color: rgba(239, 68, 68, 0.55);
+    background: linear-gradient(135deg, #EF4444, #DC2626);
+    color: #FFFFFF;
+    box-shadow: 0 4px 18px rgba(239, 68, 68, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.btn-engine-toggle.is-running:hover {
+    box-shadow: 0 6px 24px rgba(239, 68, 68, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* Rich ambient background glow & frosted depth */
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+        radial-gradient(680px 380px at 88% -6%, rgba(var(--md-primary-rgb), 0.12), transparent 70%),
+        radial-gradient(520px 340px at 12% 105%, rgba(var(--md-success-rgb), 0.07), transparent 70%);
+}
+.container { position: relative; z-index: 1; }
+header {
+    background: rgba(var(--md-on-surface-rgb), 0.01);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+}
+.settings-group-box,
+.category-group,
+.import-card {
+    background: linear-gradient(180deg, rgba(var(--md-on-surface-rgb), 0.025), transparent 48%), var(--md-surface-1);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.config-item {
+    transition: background-color .15s ease, transform .12s ease;
+}
+.config-item.selected {
+    background: rgba(var(--md-primary-rgb), 0.11);
+}
+@media (max-width: 859px) {
+    .header-control-actions {
+        width: 100%;
+    }
+    .btn-engine-toggle {
+        width: 100%;
+        padding: 12px 20px;
+    }
+}
 
 @media (min-width: 860px) {
     body {

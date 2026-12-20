@@ -1112,6 +1112,7 @@ function updateStatusDisplay(done) {
         renderExtBanner();
         if (errno !== 0) extReconcile();       // a session whose engine is gone is dropped
         badge.className = `status-badge ${errno === 0 ? 'active' : 'inactive'}`;
+        _syncEngineToggleBtn(errno === 0);
         // Tell the APK host, which shows the "proxy active" notification with the node name.
         try {
             if (window.ksu && typeof window.ksu.syncStatus === 'function') {
@@ -1318,6 +1319,23 @@ const PROXY_CONTROL_ACTIONS = [
     'start_monitor_latency', 'stop_monitor_latency', 'reset_mobile_network',
     'gateway_start', 'gateway_stop', 'gateway_status'
 ];
+
+let _engineRunningState = false;
+function _syncEngineToggleBtn(running) {
+    _engineRunningState = !!running;
+    const btn = document.getElementById('btn-engine-toggle');
+    if (!btn) return;
+    btn.classList.toggle('is-running', _engineRunningState);
+    const lbl = btn.querySelector('.btn-engine-label');
+    if (lbl) {
+        const key = _engineRunningState ? 'btn_stop' : 'btn_start';
+        lbl.setAttribute('data-i18n', key);
+        lbl.textContent = t(key);
+    }
+}
+function toggleEnginePower() {
+    toggleService(_engineRunningState ? 'stop' : 'start');
+}
 
 async function toggleService(action) {
     // Stop while an external session runs = end it, which puts the node selected before it back.
