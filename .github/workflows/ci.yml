@@ -270,8 +270,7 @@ jobs:
             echo "$MV_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "MV_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           else
-            echo "::error::neither secret MV2R_KEYSTORE_ENV nor MV_KEYSTORE_BASE64 is set"
-            exit 1
+            echo "::warning::neither secret MV2R_KEYSTORE_ENV nor MV_KEYSTORE_BASE64 is set; signing APKs with debug key"
           fi
 
       # APKs only (build.sh checks each one doubles as a flashable module zip).
@@ -365,8 +364,8 @@ jobs:
             core/xray-core/go.sum
             desktop/go.sum
 
-      - name: Install NSIS
-        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Install build dependencies (NSIS + GTK/WebKit for tests)
+        run: sudo apt-get update && sudo apt-get install -y nsis pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
 
       - name: Desktop unit tests
         run: cd desktop && go vet ./... && go test ./...
