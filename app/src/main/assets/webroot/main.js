@@ -1321,10 +1321,14 @@ const PROXY_CONTROL_ACTIONS = [
 ];
 
 let _engineRunningState = false;
+let _engineBusy = false;
 function _syncEngineToggleBtn(running) {
     _engineRunningState = !!running;
+    if (_engineBusy) return;
     const btn = document.getElementById('btn-engine-toggle');
     if (!btn) return;
+    btn.classList.remove('is-busy');
+    btn.disabled = false;
     btn.classList.toggle('is-running', _engineRunningState);
     const lbl = btn.querySelector('.btn-engine-label');
     if (lbl) {
@@ -1333,7 +1337,21 @@ function _syncEngineToggleBtn(running) {
         lbl.textContent = t(key);
     }
 }
+function _setEngineBusy(busy, label) {
+    _engineBusy = !!busy;
+    const btn = document.getElementById('btn-engine-toggle');
+    if (!btn) return;
+    btn.classList.toggle('is-busy', _engineBusy);
+    btn.disabled = _engineBusy;
+    if (_engineBusy) {
+        const lbl = btn.querySelector('.btn-engine-label');
+        if (lbl && label) lbl.textContent = label;
+    } else {
+        _syncEngineToggleBtn(_engineRunningState);
+    }
+}
 function toggleEnginePower() {
+    if (_engineBusy) return;
     toggleService(_engineRunningState ? 'stop' : 'start');
 }
 
@@ -1354,17 +1372,19 @@ async function toggleService(action) {
         // No `!activeConfig` guard any more: an empty selection is the
         // built-in no-proxy node, which produces a perfectly startable
         // router-only config.
-        showLoading(t("toast_reload_xray"));
+        _setEngineBusy(true, t("toast_reload_xray"));
         // Re-apply the mark rule for the live interface first, and only start
         // once that has actually completed — this used to be fire-and-forget,
         // racing the engine start against the routing rule it depends on.
         execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control reapply`, () => {
             applyActiveConfig({
                 force: true,
-                onDone: (ok) => { if (ok) _markStatusPending(); }
+                onDone: (ok) => {
+                    _setEngineBusy(false);
+                    if (ok) _markStatusPending();
+                }
             });
         });
-        hideLoading();
         return;
     }
     if (!PROXY_CONTROL_ACTIONS.includes(action)) {
@@ -1372,7 +1392,9 @@ async function toggleService(action) {
         return;
     }
     const expect = action === 'stop' ? 'stopped' : action === 'reload' ? 'running' : null;
+    if (action === 'stop' || action === 'reload') _setEngineBusy(true);
     execShell(`${MODDIR}/bin/xhuskydg_helper proxy_control ${action}`, () => {
+        _setEngineBusy(false);
         _markStatusPending(expect);
     });
 }

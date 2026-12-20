@@ -3889,6 +3889,40 @@ html.has-bg .category-group .config-item:last-child:hover::before {
 .btn-engine-toggle.is-running:hover {
     box-shadow: 0 6px 24px rgba(239, 68, 68, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
+.btn-engine-toggle.is-busy {
+    opacity: .85;
+    cursor: wait;
+    pointer-events: none;
+}
+.btn-engine-toggle.is-busy .btn-power-icon {
+    animation: spin 0.9s linear infinite;
+}
+
+/* Modern themed loading overlay */
+.loading-overlay {
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+.loading-card {
+    background: var(--md-surface-2);
+    color: var(--md-on-surface);
+    padding: 24px 36px;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    border: 1px solid rgba(var(--md-on-surface-rgb), 0.12);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+}
+.loading-text {
+    color: var(--md-on-surface);
+    font-size: 14px;
+    font-weight: 600;
+}
 
 /* Rich ambient background glow & frosted depth */
 body::before {
