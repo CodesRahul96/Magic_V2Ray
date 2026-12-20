@@ -3850,9 +3850,7 @@ body::before {
 }
 .container { position: relative; z-index: 1; }
 header {
-    background: rgba(var(--md-on-surface-rgb), 0.01);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: var(--md-surface);
 }
 .settings-group-box,
 .category-group,
@@ -3881,7 +3879,8 @@ header {
         background: var(--md-surface);
     }
     .container {
-        max-width: 1200px;
+        width: calc(100% - 244px);
+        max-width: 1280px;
         margin-left: 244px;
         margin-right: auto;
         padding: 0 28px 40px;
@@ -3974,11 +3973,15 @@ header {
     header .header-control-actions {
         order: 2;
         margin: 0;
+        width: auto;
+        flex: 0 0 auto;
         display: flex;
         gap: 8px;
     }
     header .header-control-actions .btn {
-        padding: 8px 16px;
+        flex: 0 0 auto;
+        width: auto;
+        padding: 8px 18px;
         font-size: 13px;
         min-height: 36px;
     }
