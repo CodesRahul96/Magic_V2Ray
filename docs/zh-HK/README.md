@@ -4,6 +4,12 @@
 
 ![screenshot_1](../images/screenshot_1.jpg)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/magic-v2ray-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../images/magic-v2ray-light.png">
+  <img alt="Magic V2Ray Desktop" src="../images/magic-v2ray-light.png">
+</picture>
+
 一款強大、現代的 Android 互聯網代理管理工具（同時支援**已 Root** 與**未 Root** 裝置）。它通過高效能代理內核轉送系統與應用程式的流量，保護你的連接安全、繞過網絡限制，並將網絡分享給其他裝置。
 
 ---

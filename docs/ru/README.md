@@ -4,6 +4,12 @@
 
 ![screenshot_1](../images/screenshot_1.jpg)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/magic-v2ray-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../images/magic-v2ray-light.png">
+  <img alt="Magic V2Ray Desktop" src="../images/magic-v2ray-light.png">
+</picture>
+
 Мощный современный менеджер интернет-прокси для Android (поддерживаются устройства как **с root**, так и **без root**). Он направляет системный и прикладной трафик через высокопроизводительные прокси-ядра, чтобы защитить ваше соединение, обходить сетевые ограничения и делиться подключением с другими устройствами.
 
 ---

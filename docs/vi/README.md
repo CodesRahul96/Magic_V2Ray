@@ -4,6 +4,12 @@
 
 ![screenshot_1](../images/screenshot_1.jpg)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/magic-v2ray-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../images/magic-v2ray-light.png">
+  <img alt="Magic V2Ray Desktop" src="../images/magic-v2ray-light.png">
+</picture>
+
 Một ứng dụng quản lý proxy Internet mạnh mẽ và hiện đại cho Android (hỗ trợ cả thiết bị **Root** và **Chưa Root / Non-Root**). Dự án giúp bạn định tuyến toàn bộ lưu lượng mạng của hệ thống và ứng dụng qua proxy để bảo mật kết nối, vượt tường lửa và chia sẻ mạng cho các thiết bị khác.
 
 ---
