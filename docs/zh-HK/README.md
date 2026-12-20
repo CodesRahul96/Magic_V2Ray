@@ -1,6 +1,6 @@
 # Magic V2Ray
 
-[English](../README.md) | [Tiếng Việt](../vi/README.md) | [Русский](../ru/README.md) | [简体中文](../zh-CN/README.md) | [繁體中文（台灣）](../zh-TW/README.md) | [繁體中文（香港）](./README.md)
+[English](../README.md) | [हिन्दी](../hi/README.md) | [Tiếng Việt](../vi/README.md) | [Русский](../ru/README.md) | [简体中文](../zh-CN/README.md) | [繁體中文（台灣）](../zh-TW/README.md) | [繁體中文（香港）](./README.md)
 
 <p align="center">
   <picture>
