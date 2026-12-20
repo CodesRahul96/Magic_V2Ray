@@ -1,24 +1,24 @@
 /* ===== Material Design 3 — Magic V2Ray ===== */
 
-/* MD3 Color Tokens — dark/green fallback; theme.js sets the real light/dark scheme at runtime */
+/* MD3 Color Tokens — dark/slate-cobalt fallback; theme.js sets the real light/dark scheme at runtime */
 :root {
     /* Primary */
-    --md-primary: #78DC77;
-    --md-on-primary: #00390A;
-    --md-primary-container: #005313;
-    --md-on-primary-container: #94F990;
+    --md-primary: #8AB4F8;
+    --md-on-primary: #062E6F;
+    --md-primary-container: #1A3A75;
+    --md-on-primary-container: #D3E3FD;
 
     /* Secondary */
-    --md-secondary: #B9CCB4;
-    --md-on-secondary: #253423;
-    --md-secondary-container: #3B4B39;
-    --md-on-secondary-container: #D4E8CF;
+    --md-secondary: #B8C4DF;
+    --md-on-secondary: #232F44;
+    --md-secondary-container: #313D53;
+    --md-on-secondary-container: #D6E2FB;
 
     /* Tertiary */
-    --md-tertiary: #EFB8C8;
-    --md-on-tertiary: #492532;
-    --md-tertiary-container: #633B48;
-    --md-on-tertiary-container: #FFD8E4;
+    --md-tertiary: #A7F3D0;
+    --md-on-tertiary: #064E3B;
+    --md-tertiary-container: #065F46;
+    --md-on-tertiary-container: #D1FAE5;
 
     /* Error */
     --md-error: #F2B8B5;
@@ -27,28 +27,28 @@
     --md-on-error-container: #F9DEDC;
 
     /* Success (custom) */
-    --md-success: #6DD58C;
-    --md-success-container: #0A3818;
-    --md-on-success-container: #6DD58C;
+    --md-success: #4ADE80;
+    --md-success-container: #0B3B22;
+    --md-on-success-container: #86EFAC;
 
     /* Surface */
-    --md-surface: #111411;
-    --md-surface-1: #1a1d19;
-    --md-surface-2: #1e211d;
-    --md-surface-3: #232622;
-    --md-surface-4: #252824;
-    --md-surface-5: #282b27;
-    --md-on-surface: #E2E3DC;
-    --md-on-surface-variant: #C2C9BD;
-    --md-outline: #8C9388;
-    --md-outline-variant: #424940;
+    --md-surface: #0D1117;
+    --md-surface-1: #131922;
+    --md-surface-2: #171E29;
+    --md-surface-3: #1C2432;
+    --md-surface-4: #202938;
+    --md-surface-5: #253042;
+    --md-on-surface: #E6EDF3;
+    --md-on-surface-variant: #9FB0C3;
+    --md-outline: #6E7E91;
+    --md-outline-variant: #2B3647;
 
     /* Extra tokens (theme.js overrides all of these at runtime) */
-    --md-warning: #FFC457;
-    --md-primary-rgb: 120, 220, 119;
-    --md-on-surface-rgb: 226, 227, 220;
+    --md-warning: #FBBF24;
+    --md-primary-rgb: 138, 180, 248;
+    --md-on-surface-rgb: 230, 237, 243;
     --md-error-rgb: 242, 184, 181;
-    --md-success-rgb: 109, 213, 140;
+    --md-success-rgb: 74, 222, 128;
 
     /* Shadows */
     --md-shadow-1: 0 1px 2px rgba(0,0,0,.3), 0 1px 3px 1px rgba(0,0,0,.15);
@@ -69,9 +69,9 @@
     --md-motion-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
 
     /* Fonts */
-    --md-font-display: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-    --md-font-body: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-    --md-font-mono: 'Roboto Mono', 'Courier New', monospace;
+    --md-font-display: system-ui, -apple-system, 'Inter', 'Segoe UI', Roboto, sans-serif;
+    --md-font-body: system-ui, -apple-system, 'Inter', 'Segoe UI', Roboto, sans-serif;
+    --md-font-mono: 'JetBrains Mono', 'Roboto Mono', ui-monospace, monospace;
 
     /* Compat aliases for any inline styles */
     --bg-main: var(--md-surface);
@@ -96,6 +96,23 @@ body {
     margin: 0;
     padding: 0;
     -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+input, textarea, pre, code, .log-box, .config-card-sub, .pinfo-row > b {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: rgba(var(--md-on-surface-rgb), 0.16);
+    border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(var(--md-on-surface-rgb), 0.28);
 }
 
 .container {
@@ -3754,3 +3771,145 @@ html.has-bg .category-group .config-item:last-child:hover::before {
 .exclude-cbs { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .exclude-inst { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 72px; text-align: center; }
 .exclude-inst small { font-size: 10px; line-height: 1.1; opacity: .75; overflow-wrap: anywhere; }
+
+/* ===== Pro App Shell: Polished Cards & Adaptive Desktop/Android Layout ===== */
+.sidebar-brand {
+    display: none;
+}
+
+.settings-group-box,
+.category-group,
+.import-card {
+    border: 1px solid rgba(var(--md-on-surface-rgb), 0.08);
+    box-shadow: var(--md-shadow-1);
+    transition: border-color .2s var(--md-motion-standard), box-shadow .2s var(--md-motion-standard);
+}
+
+.btn {
+    border-radius: 10px;
+    font-weight: 600;
+    letter-spacing: .15px;
+    transition: transform .12s ease, filter .15s ease, background-color .15s ease;
+}
+.btn:active { transform: scale(0.98); }
+
+@media (min-width: 860px) {
+    body {
+        background: var(--md-surface);
+    }
+    .container {
+        max-width: 1200px;
+        margin-left: 244px;
+        margin-right: auto;
+        padding: 0 28px 40px;
+    }
+    .tab-menu-btn {
+        display: none;
+    }
+    .tab-menu-dropdown {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        right: auto;
+        width: 244px;
+        max-width: 244px;
+        border-radius: 0;
+        border: none;
+        border-right: 1px solid rgba(var(--md-on-surface-rgb), 0.08);
+        background: var(--md-surface-1);
+        box-shadow: none;
+        padding: 18px 12px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        overflow-y: auto;
+        opacity: 1 !important;
+        visibility: visible !important;
+        pointer-events: auto !important;
+        transform: none !important;
+        z-index: 200;
+    }
+    .sidebar-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 10px 18px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid rgba(var(--md-on-surface-rgb), 0.08);
+    }
+    .sidebar-brand-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--md-primary);
+        box-shadow: 0 0 0 4px rgba(var(--md-primary-rgb), 0.18);
+        flex-shrink: 0;
+    }
+    .sidebar-brand-title {
+        font-family: var(--md-font-display);
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: -.2px;
+        color: var(--md-on-surface);
+    }
+    .tab-menu-item {
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 13.5px;
+    }
+    .tab-menu-item.active {
+        background: rgba(var(--md-primary-rgb), 0.16);
+        color: var(--md-primary);
+        font-weight: 600;
+    }
+
+    header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px 16px;
+        padding: 14px 0;
+        margin-bottom: 22px;
+        border-bottom: 1px solid rgba(var(--md-on-surface-rgb), 0.08);
+    }
+    header .header-top-row:first-child h1 {
+        display: none;
+    }
+    header .header-top-row {
+        margin-bottom: 0;
+    }
+    header .header-top-row:first-child {
+        order: 3;
+    }
+    header .header-top-row:nth-child(2) {
+        order: 1;
+        flex: 1;
+        min-width: 220px;
+    }
+    header .header-control-actions {
+        order: 2;
+        margin: 0;
+        display: flex;
+        gap: 8px;
+    }
+    header .header-control-actions .btn {
+        padding: 8px 16px;
+        font-size: 13px;
+        min-height: 36px;
+    }
+    .header-actions {
+        margin-left: 0;
+    }
+}
+
+@media (min-width: 1120px) {
+    .nodes-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .nodes-list .config-item {
+        border-right: 1px solid rgba(var(--md-on-surface-rgb), 0.06);
+    }
+}

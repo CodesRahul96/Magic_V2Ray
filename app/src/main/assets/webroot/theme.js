@@ -7,7 +7,7 @@
 (function (global) {
     'use strict';
 
-    var DEFAULT_SEED = '#006E1C';                 // Material baseline green
+    var DEFAULT_SEED = '#3B6EF5';                 // Modern cobalt-indigo baseline
     var DEFAULTS = { theme: 'system', color: 'default', seed: DEFAULT_SEED, bg: false, bgTheme: false, bgSeed: '', bgDim: 35, dpi: 100 };
     var BG_KEY = 'mv_bg_image';                   // wallpaper data URL (downscaled JPEG), per-device
     var MIN_SDK_SYSTEM_COLOR = 33;                // only "Follow system" (dynamic colour) needs Android 13+; Default and a custom colour work everywhere
