@@ -2,13 +2,31 @@
 
 [English](./README.md) | [Tiếng Việt](./vi/README.md) | [Русский](./ru/README.md) | [简体中文](./zh-CN/README.md) | [繁體中文（台灣）](./zh-TW/README.md) | [繁體中文（香港）](./zh-HK/README.md)
 
-![screenshot_1](images/screenshot_1.jpg)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/1.jpg">
+    <source media="(prefers-color-scheme: light)" srcset="images/4.jpg">
+    <img alt="Magic V2Ray Dashboard" src="images/4.jpg" width="30%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/2.jpg">
+    <source media="(prefers-color-scheme: light)" srcset="images/5.jpg">
+    <img alt="Magic V2Ray Navigation Menu" src="images/5.jpg" width="30%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/3.jpg">
+    <source media="(prefers-color-scheme: light)" srcset="images/6.jpg">
+    <img alt="Magic V2Ray Import Menu" src="images/6.jpg" width="30%">
+  </picture>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/magic-v2ray-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="images/magic-v2ray-light.png">
-  <img alt="Magic V2Ray Desktop" src="images/magic-v2ray-light.png">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/magic-v2ray-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="images/magic-v2ray-light.png">
+    <img alt="Magic V2Ray Desktop" src="images/magic-v2ray-light.png" width="92%">
+  </picture>
+</p>
 
 A powerful, modern internet proxy manager for Android devices (supporting both Rooted and Non-Rooted environments). It routes system and application traffic through high-performance proxy cores to secure your connection, bypass network restrictions, and share your connection with other devices.
 
