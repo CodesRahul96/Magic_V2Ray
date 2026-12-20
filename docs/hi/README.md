@@ -2,7 +2,7 @@
 
 [English](../README.md) | [हिन्दी](./README.md) | [Tiếng Việt](../vi/README.md) | [Русский](../ru/README.md) | [简体中文](../zh-CN/README.md) | [繁體中文（台灣）](../zh-TW/README.md) | [繁體中文（香港）](../zh-HK/README.md)
 
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../images/1.jpg">
     <source media="(prefers-color-scheme: light)" srcset="../images/4.jpg">
@@ -18,15 +18,15 @@
     <source media="(prefers-color-scheme: light)" srcset="../images/6.jpg">
     <img alt="Magic V2Ray Import Menu" src="../images/6.jpg" width="30%">
   </picture>
-</p>
+</div>
 
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../images/magic-v2ray-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="../images/magic-v2ray-light.png">
     <img alt="Magic V2Ray Desktop" src="../images/magic-v2ray-light.png" width="92%">
   </picture>
-</p>
+</div>
 
 Android डिवाइस के लिए एक शक्तिशाली और आधुनिक इंटरनेट प्रॉक्सी मैनेजर (**Root** और **Non-Root** दोनों मोड को सपोर्ट करता है)। यह आपके कनेक्शन को सुरक्षित रखने, नेटवर्क प्रतिबंधों को बायपास करने और अन्य डिवाइस के साथ कनेक्शन साझा करने के लिए सिस्टम और ऐप ट्रैफ़िक को हाई-परफ़ॉर्मेंस प्रॉक्सी कोर के ज़रिए रूट करता है।
 

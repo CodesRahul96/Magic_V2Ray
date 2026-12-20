@@ -2,7 +2,7 @@
 
 [English](../README.md) | [हिन्दी](../hi/README.md) | [Tiếng Việt](../vi/README.md) | [Русский](../ru/README.md) | [简体中文](./README.md) | [繁體中文（台灣）](../zh-TW/README.md) | [繁體中文（香港）](../zh-HK/README.md)
 
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../images/1.jpg">
     <source media="(prefers-color-scheme: light)" srcset="../images/4.jpg">
@@ -18,15 +18,15 @@
     <source media="(prefers-color-scheme: light)" srcset="../images/6.jpg">
     <img alt="Magic V2Ray Import Menu" src="../images/6.jpg" width="30%">
   </picture>
-</p>
+</div>
 
-<p align="center">
+<div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../images/magic-v2ray-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="../images/magic-v2ray-light.png">
     <img alt="Magic V2Ray Desktop" src="../images/magic-v2ray-light.png" width="92%">
   </picture>
-</p>
+</div>
 
 一款强大、现代的 Android 互联网代理管理器（同时支持**已 Root** 和**未 Root** 设备）。它通过高性能代理内核转发系统与应用的流量，保护你的连接安全、绕过网络限制，并将网络共享给其他设备。
 
