@@ -310,25 +310,52 @@ header h1 {
 }
 
 /* ===== Language Switcher ===== */
-.lang-switcher select {
-    background: var(--md-surface-3);
-    border: 1px solid var(--md-outline-variant);
-    border-radius: var(--md-shape-full);
+.lang-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 10px 0 11px;
+    background: var(--md-surface-2);
+    border: 1px solid rgba(var(--md-on-surface-rgb), 0.14);
+    border-radius: 10px;
     color: var(--md-on-surface-variant);
-    padding: 6px 12px;
+    transition: border-color .2s, box-shadow .2s, background-color .2s;
+}
+.lang-switcher:hover {
+    border-color: var(--md-primary);
+    background: var(--md-surface-3);
+}
+.lang-switcher:focus-within {
+    border-color: var(--md-primary);
+    box-shadow: 0 0 0 3px rgba(var(--md-primary-rgb), 0.18);
+}
+.lang-switcher .lang-icon {
+    flex-shrink: 0;
+    opacity: .8;
+    color: var(--md-primary);
+}
+.lang-switcher select {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: var(--md-on-surface);
+    padding: 4px 20px 4px 0;
     font-family: var(--md-font-body);
     font-size: 13px;
+    font-weight: 500;
     cursor: pointer;
     outline: none;
-    transition: border-color .2s;
     appearance: none;
     -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23938F99' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%239FB0C3' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 10px center;
-    padding-right: 28px;
+    background-position: right 2px center;
 }
-.lang-switcher select:hover { border-color: var(--md-primary); }
+.lang-switcher select option {
+    background: var(--md-surface-2);
+    color: var(--md-on-surface);
+}
 
 /* ===== Tab menu (dropdown, top-right of the app bar) ===== */
 .header-actions {
@@ -586,13 +613,39 @@ header h1 {
 
 /* Filled – Primary */
 .btn-primary {
-    background: var(--md-primary);
+    background: linear-gradient(135deg, var(--md-primary), rgba(var(--md-primary-rgb), 0.85));
     color: var(--md-on-primary);
     width: 100%;
     margin-top: 8px;
-    box-shadow: var(--md-shadow-1);
+    box-shadow: 0 3px 12px rgba(var(--md-primary-rgb), 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
-.btn-primary:hover { box-shadow: var(--md-shadow-2); }
+.btn-primary:hover {
+    filter: brightness(1.06);
+    box-shadow: 0 5px 18px rgba(var(--md-primary-rgb), 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* Tonal – Secondary */
+.btn-secondary {
+    background: var(--md-surface-3);
+    color: var(--md-on-surface);
+    border: 1px solid rgba(var(--md-on-surface-rgb), 0.14);
+    padding: 8px 16px;
+    font-size: 13px;
+}
+.btn-secondary:hover {
+    background: var(--md-surface-4);
+    border-color: var(--md-primary);
+}
+.btn:disabled {
+    opacity: .48;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+.btn:focus-visible,
+.dash-more-btn:focus-visible {
+    outline: 2px solid var(--md-primary);
+    outline-offset: 2px;
+}
 
 /* Outlined – Danger (small) */
 .btn-danger {
@@ -3863,6 +3916,22 @@ header {
 }
 .config-item.selected {
     background: rgba(var(--md-primary-rgb), 0.11);
+}
+.setting-item-row select,
+.setting-item-row input[type="text"],
+.setting-item-row input[type="number"],
+.setting-item-row input[type="password"] {
+    border-radius: 10px;
+    border-color: rgba(var(--md-on-surface-rgb), 0.14);
+    transition: border-color .18s ease, box-shadow .18s ease;
+}
+.setting-item-row select:focus,
+.setting-item-row input[type="text"]:focus,
+.setting-item-row input[type="number"]:focus,
+.setting-item-row input[type="password"]:focus {
+    border-color: var(--md-primary);
+    box-shadow: 0 0 0 3px rgba(var(--md-primary-rgb), 0.16);
+    outline: none;
 }
 @media (max-width: 859px) {
     .header-control-actions {
