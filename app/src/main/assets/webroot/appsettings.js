@@ -217,5 +217,31 @@
         document.addEventListener('visibilitychange', function () { if (!document.hidden) paintAlwaysOn(); });
         window.addEventListener('focus', paintAlwaysOn);
     }
+
+    // ---- Auto-start on startup (Linux/PC via /api/autostart, Android root via no_autostart marker)
+    var asBox = $('autostart-box'), asChk = $('app-autostart');
+    if (asBox && asChk) {
+        if (window.MV_REMOTE && window.MV_REMOTE.info && window.MV_REMOTE.info.platform === 'pc') {
+            asBox.style.display = '';
+            window.MV_REMOTE.xhr('GET', '/api/autostart', null, true, function (r) {
+                if (r && r.ok) asChk.checked = !!r.enabled;
+            });
+            asChk.addEventListener('change', function () {
+                window.MV_REMOTE.xhr('POST', '/api/autostart', { enabled: asChk.checked }, true, function (r) {
+                    if (r && r.ok) asChk.checked = !!r.enabled;
+                });
+            });
+        } else if (typeof execShell === 'function' && typeof DATADIR !== 'undefined'
+            && typeof MV_NONROOT !== 'undefined' && !MV_NONROOT) {
+            asBox.style.display = '';
+            var flag = shQuote(DATADIR + '/no_autostart');
+            execShell('[ -f ' + flag + ' ] && echo 0 || echo 1', function (out) {
+                asChk.checked = String(out || '').trim() !== '0';
+            });
+            asChk.addEventListener('change', function () {
+                execShell(asChk.checked ? ('rm -f ' + flag) : ('touch ' + flag));
+            });
+        }
+    }
     }
 })();

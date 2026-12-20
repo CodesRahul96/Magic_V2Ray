@@ -54,6 +54,15 @@ func routes(mux *http.ServeMux) {
 			"moddir": "/mv/mod", "datadir": "/mv/data", "stubdir": "/mv/stubs", "socks": "127.17.1.3:808"})
 	})
 
+	mux.HandleFunc("GET /api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		ok(w, map[string]any{"enabled": autostartOn()})
+	})
+	mux.HandleFunc("POST /api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		on, _ := body(r)["enabled"].(bool)
+		setAutostart(on)
+		ok(w, map[string]any{"enabled": autostartOn()})
+	})
+
 	mux.HandleFunc("/api/proxy/{verb}", func(w http.ResponseWriter, r *http.Request) {
 		verb := r.PathValue("verb")
 		if verb != "status" && r.Method != http.MethodPost {

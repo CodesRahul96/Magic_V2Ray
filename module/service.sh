@@ -11,4 +11,8 @@ if [ -f "$DATADIR/config.base.json" ]; then
     rm -f "$DATADIR/config.base.json" "$DATADIR/excludelist.session.txt"
 fi
 
+if [ -f "$DATADIR/no_autostart" ]; then
+    exit 0
+fi
+
 exec "$MODDIR/bin/xhuskydg_helper" service -m "$MODDIR"

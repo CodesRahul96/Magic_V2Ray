@@ -65,6 +65,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -164,4 +165,37 @@ func run() {
 	C.mv_open_window(cTitle, cURL, cIcon, 1100, 760)
 	C.mv_run_loop()
 	core.stop()
+}
+
+func userAutostartFile() string {
+	// dataDir is <cfgDir>/magic_v2ray, so parent is <cfgDir> (~/.config).
+	return filepath.Join(filepath.Dir(dataDir), "autostart", "magic-v2ray.desktop")
+}
+
+func autostartOn() bool {
+	if b, err := os.ReadFile(userAutostartFile()); err == nil {
+		s := string(b)
+		if strings.Contains(s, "Hidden=true") || strings.Contains(s, "X-GNOME-Autostart-enabled=false") {
+			return false
+		}
+		return true
+	}
+	_, err := os.Stat("/etc/xdg/autostart/magic-v2ray.desktop")
+	return err == nil
+}
+
+func setAutostart(on bool) {
+	p := userAutostartFile()
+	_ = os.MkdirAll(filepath.Dir(p), 0755)
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		exe = "/usr/local/bin/magicv2ray-pc"
+	}
+	hidden, gnome := "true", "false"
+	if on {
+		hidden, gnome = "false", "true"
+	}
+	content := fmt.Sprintf("[Desktop Entry]\nType=Application\nName=Magic V2Ray\nComment=Magic V2Ray PC Client (Auto-start)\nExec=%s -autoconnect\nIcon=%s\nTerminal=false\nHidden=%s\nX-GNOME-Autostart-enabled=%s\nStartupWMClass=magic-v2ray\n",
+		exe, findIcon(), hidden, gnome)
+	_ = os.WriteFile(p, []byte(content), 0644)
 }

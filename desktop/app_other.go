@@ -44,3 +44,6 @@ func run() {
 	}
 	fatal(http.Serve(ln, guard(appHandler())))
 }
+
+func autostartOn() bool { return false }
+func setAutostart(bool) {}

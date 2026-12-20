@@ -26,6 +26,7 @@
                         <option value="zh">简体中文</option>
                         <option value="zh-tw">繁體中文</option>
                         <option value="ru">Русский</option>
+                        <option value="hi">हिन्दी</option>
                     </select>
                 </div>
                 <div class="tab-menu">
@@ -777,6 +778,15 @@
                     <div class="setting-item-row">
                         <label for="btn-vpn-always"><span data-i18n="lbl_always_on">Always-on VPN</span><small data-i18n="desc_always_on">Let Android start Magic V2Ray by itself after a reboot or when the VPN drops. Switch it on in the system VPN settings, where &ldquo;Block connections without VPN&rdquo; is also found. VpnService mode only.</small><small id="app-always-on-status"></small></label>
                         <button type="button" class="btn btn-secondary" id="btn-vpn-always" data-i18n="btn_open_vpn_settings">Open VPN settings</button>
+                    </div>
+                </div>
+
+                <!-- Shown on Linux/PC and Android root mode; see appsettings.js -->
+                <div class="settings-group-box" id="autostart-box" style="display:none;">
+                    <h4 data-i18n="grp_autostart">Startup</h4>
+                    <div class="setting-item-row toggle-row">
+                        <label for="app-autostart"><span data-i18n="lbl_autostart">Run automatically on startup</span><small data-i18n="desc_autostart">Start Magic V2Ray automatically when you log in or boot your device.</small></label>
+                        <input type="checkbox" id="app-autostart">
                     </div>
                 </div>
 
