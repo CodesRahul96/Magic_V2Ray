@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -84,6 +85,12 @@ func openBrowser(url string) {
 	case "windows": // explorer drops the Administrator token
 		c = exec.Command("explorer.exe", url)
 	default:
+		if os.Geteuid() == 0 {
+			if su := os.Getenv("SUDO_USER"); su != "" {
+				c = exec.Command("runuser", "-u", su, "--", "xdg-open", url)
+				break
+			}
+		}
 		c = exec.Command("xdg-open", url)
 	}
 	_ = c.Start()
@@ -108,6 +115,13 @@ func main() {
 	exe, _ := os.Executable()
 	base := filepath.Dir(exe)
 	cfgDir, _ := os.UserConfigDir()
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		if su := os.Getenv("SUDO_USER"); su != "" {
+			if u, err := user.Lookup(su); err == nil && u.HomeDir != "" {
+				cfgDir = filepath.Join(u.HomeDir, ".config")
+			}
+		}
+	}
 	xn := "xray"
 	if runtime.GOOS == "windows" {
 		xn = "xray.exe"

@@ -3,9 +3,10 @@
     git submodule update --init core/xray-core
     desktop/build.sh windows     # or linux
 
-Run `magicv2ray-pc` as Administrator / root. On Windows put `wintun.dll` next to `xray.exe`.
+Run `magicv2ray-pc` as Administrator on Windows (put `wintun.dll` next to `xray.exe`).
 On Windows the WebUI runs in its own WebView2 window and opens no UI port.
-On Linux it is still served on 127.0.0.1 with a one-time token.
+On Linux (Ubuntu / Zorin OS) it runs in a native GTK3 + WebKit2GTK window (requires `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` to build).
+Run `sudo desktop/install-linux.sh` to install to `/opt/magic-v2ray` with `CAP_NET_ADMIN`, `CAP_NET_BIND_SERVICE`, and `CAP_NET_RAW` on `xray`, desktop entry + icon, and login autostart (`-autoconnect`). Use `-headless` for terminal/browser mode on `127.0.0.1`.
 After changing `app.ico` or `app.manifest`: `x86_64-w64-mingw32-windres --preprocessor=cat -O coff -i app.rc -o rsrc_windows_amd64.syso`.
 
 Works: nodes, subscriptions (with hourly auto update), start/stop, Xray log, TCPing, Check HTTP, Check IP,

@@ -588,8 +588,8 @@ let currentEditingHostDomain = null;
 // About tab (see initAboutTab in main.js).
 // A link whose URL is empty is hidden, so SUPPORT_TELEGRAM_URL can stay ""
 // until the support group link is filled in (e.g. "https://t.me/yourgroup").
-const ABOUT_AUTHOR_GITHUB = "vincentng295";
-const ABOUT_REPO_URL = "https://github.com/vincentng295/Magic_V2Ray";
+const ABOUT_AUTHOR_GITHUB = "CodesRahul96";
+const ABOUT_REPO_URL = "https://github.com/CodesRahul96/Magic_V2Ray";
 const ABOUT_WEBSITE_URL = "https://magicv2ray.duckdns.org/";
 const SUPPORT_TELEGRAM_URL = "";
 const ABOUT_LINKS = {

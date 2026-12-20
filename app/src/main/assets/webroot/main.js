@@ -965,6 +965,16 @@ function applyRunModeUi() {
     // "Root engine" (TUN / bpf2socks) only exists for the root engine: hide it in non-root mode
     const reRow = document.getElementById('set-rootengine')?.closest('.setting-item-row');
     if (reRow) reRow.style.display = MV_NONROOT ? 'none' : '';
+    const isPc = !!(window.MV_REMOTE && window.MV_REMOTE.info && window.MV_REMOTE.info.platform === 'pc');
+    if (isPc) {
+        // On PC/Linux, hide Android-only options instead of showing "Not available in non-root mode";
+        // Upstream interface, Bypass network interface, and Bypass LAN are all supported by the PC engine.
+        ['set-enableipv6ula', 'set-allowtether', 'set-bypassvpn'].forEach(id => {
+            const row = document.getElementById(id)?.closest('.setting-item-row');
+            if (row) row.style.display = 'none';
+        });
+        return;
+    }
     if (!MV_NONROOT) return;
     const notice = document.getElementById('nonroot-notice');
     if (notice) notice.style.display = '';

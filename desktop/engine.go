@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -70,11 +71,11 @@ func (e *engine) start() error {
 	if e.state == "running" {
 		return nil
 	}
-	cfg, err := buildRunConfig()
+	e.iface = physicalIface()
+	cfg, err := e.buildRunConfig()
 	if err != nil {
 		return err
 	}
-	e.iface = physicalIface()
 	c := xrayCmd(cfg)
 	c.Stdout, c.Stderr = &e.log, &e.log
 	if err := c.Start(); err != nil {
@@ -134,17 +135,30 @@ func readSettings() map[string]any {
 
 // buildRunConfig turns the WebUI's config (written for a TUN whose routes Android sets up)
 // into one where Xray manages the routes itself. config.v3.json is left untouched.
-func buildRunConfig() (string, error) {
+func (e *engine) buildRunConfig() (string, error) {
 	raw, err := os.ReadFile(filepath.Join(dataDir, "config.v3.json"))
 	if err != nil {
 		return "", errors.New("no config yet: select a node first")
 	}
+	s := readSettings()
 	var excluded []string
-	if on, _ := readSettings()["excludeApps"].(bool); on {
+	if on, _ := s["excludeApps"].(bool); on {
 		list, _ := os.ReadFile(filepath.Join(dataDir, "excludelist.txt"))
 		excluded = strings.Fields(strings.ReplaceAll(string(list), "\r", ""))
 	}
-	out, err := patchConfig(raw, excluded)
+	var lanProxy []string
+	if rawLan, _ := s["lanProxyCidrs"].(string); rawLan != "" {
+		lanProxy = strings.Fields(rawLan)
+	}
+	var bypassIPs []string
+	if rawIface, err := os.ReadFile(filepath.Join(dataDir, "bypassIface.txt")); err == nil {
+		bypassIPs = ifaceCIDRs(string(rawIface))
+	}
+	upstream := "auto"
+	if mode, _ := s["upstreamIface"].(string); mode == "workaround" && e.iface != "" {
+		upstream = e.iface
+	}
+	out, err := patchConfig(raw, excluded, lanProxy, bypassIPs, upstream)
 	if err != nil {
 		return "", err
 	}
@@ -152,7 +166,25 @@ func buildRunConfig() (string, error) {
 	return p, os.WriteFile(p, out, 0600)
 }
 
-func patchConfig(raw []byte, excluded []string) ([]byte, error) {
+// ifaceCIDRs resolves comma/whitespace-separated interface names to their IP subnet CIDRs.
+func ifaceCIDRs(raw string) []string {
+	var out []string
+	for _, name := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
+		iface, err := net.InterfaceByName(name)
+		if err != nil {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				out = append(out, (&net.IPNet{IP: n.IP.Mask(n.Mask), Mask: n.Mask}).String())
+			}
+		}
+	}
+	return out
+}
+
+func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream string) ([]byte, error) {
 	var cfg map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -181,21 +213,35 @@ func patchConfig(raw []byte, excluded []string) ([]byte, error) {
 		s["gateway"] = gateway
 		s["dns"] = []string{"1.1.1.1"} // hijacked by the config's port-53 rule
 		s["autoSystemRoutingTable"] = routes
-		s["autoOutboundsInterface"] = "auto"
-		s["autoSystemWfpBlockLeak"] = []string{"dns", "misconfigtun"} // Windows only
+		if upstream == "" {
+			upstream = "auto"
+		}
+		s["autoOutboundsInterface"] = upstream
+		if runtime.GOOS == "windows" {
+			s["autoSystemWfpBlockLeak"] = []string{"dns", "misconfigtun"}
+		}
 	}
 	if tunTag == "" {
 		return nil, errors.New("the config has no tun inbound")
 	}
-	if len(excluded) > 0 {
+	if len(excluded) > 0 || len(lanProxy) > 0 || len(bypassIPs) > 0 {
 		rt, _ := cfg["routing"].(map[string]any)
 		if rt == nil {
 			rt = map[string]any{}
 			cfg["routing"] = rt
 		}
 		rules, _ := rt["rules"].([]any)
-		rule := map[string]any{"type": "field", "inboundTag": []string{tunTag}, "process": excluded, "outboundTag": "direct"}
-		// after the DNS hijack rules, so excluded apps still resolve
+		var extra []any
+		if len(excluded) > 0 {
+			extra = append(extra, map[string]any{"type": "field", "inboundTag": []string{tunTag}, "process": excluded, "outboundTag": "direct"})
+		}
+		if len(bypassIPs) > 0 {
+			extra = append(extra, map[string]any{"type": "field", "inboundTag": []string{tunTag}, "ip": bypassIPs, "outboundTag": "direct"})
+		}
+		if len(lanProxy) > 0 {
+			extra = append(extra, map[string]any{"type": "field", "inboundTag": []string{tunTag}, "ip": lanProxy, "outboundTag": "proxy"})
+		}
+		// after the DNS hijack rules, so excluded apps and DNS still resolve
 		i := 0
 		for i < len(rules) {
 			if m, _ := rules[i].(map[string]any); m == nil || m["port"] == nil || !isPort53(m["port"]) {
@@ -203,7 +249,7 @@ func patchConfig(raw []byte, excluded []string) ([]byte, error) {
 			}
 			i++
 		}
-		rt["rules"] = append(rules[:i:i], append([]any{rule}, rules[i:]...)...)
+		rt["rules"] = append(rules[:i:i], append(extra, rules[i:]...)...)
 	}
 	return json.MarshalIndent(cfg, "", "  ")
 }
