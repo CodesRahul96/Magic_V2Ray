@@ -56,7 +56,7 @@ var core = &engine{state: "stopped"}
 
 func xrayCmd(config string) *exec.Cmd {
 	c := exec.Command(xrayBin, "run", "-c", config)
-	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+geoDir())
+	c.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+geoDir(), "GOGC=400")
 	hideWindow(c)
 	return c
 }
@@ -250,6 +250,13 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 			i++
 		}
 		rt["rules"] = append(rules[:i:i], append(extra, rules[i:]...)...)
+	}
+	if _, hasPolicy := cfg["policy"]; !hasPolicy {
+		cfg["policy"] = map[string]any{
+			"levels": map[string]any{
+				"0": map[string]any{"bufferSize": 2048},
+			},
+		}
 	}
 	return json.MarshalIndent(cfg, "", "  ")
 }
