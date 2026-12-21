@@ -6015,5 +6015,17 @@ const i18n = {
         warn_plain_trojan: "⚠ नोड {name} बिना TLS के Trojan उपयोग करता है।\nTrojan में अपना एन्क्रिप्शन नहीं होता, इसलिए ट्रैफ़िक प्लेनटेक्स्ट में भेजा जाता है। केवल विश्वसनीय लिंक (LAN / निजी नेटवर्क) होने पर ही आगे बढ़ें।",
         confirm_ok: "ठीक है",
         confirm_cancel: "रद्द करें",
+        lbl_tcpfastopen: "TCP Fast Open",
+        desc_tcpfastopen: "सर्वर से कनेक्शन के SYN पैकेट में ही डेटा भेजें (sockopt.tcpFastOpen)। इसके लिए कर्नेल और सर्वर समर्थन आवश्यक है।",
+        lbl_spoof: "SNI स्पूफिंग",
+        hint_spoof: "असली हैंडशेक से पहले भेजा जाने वाला नकली SNI।",
+        lbl_spoof_domain: "स्पूफ डोमेन",
+        lbl_spoof_method: "स्पूफ विधि",
+        lbl_spoof_count: "स्पूफ संख्या",
+        lbl_spoof_ttl: "स्पूफ TTL",
+        hint_spoof_ttl: "केवल low-ttl: नकली पैकेट का IP TTL (डिफ़ॉल्ट 3)। यह सर्वर तक के हॉप काउंट से कम होना चाहिए।",
+        pg_type_failover: "फ़ेलओवर (नोड क्रम)",
+        toast_route_node_invalid: "नोड अनुपलब्ध है। कृपया कोई अन्य नोड चुनें।",
+        toast_route_node_updated: "रूटिंग नोड अपडेट किया गया।",
     }
 };
