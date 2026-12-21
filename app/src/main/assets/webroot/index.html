@@ -6,7 +6,7 @@
     <title>Magic V2Ray Control Board</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
-    <link rel="apple-touch-icon" href="favicon.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="stylesheet" href="style.css">
     <script src="theme.js"></script>
 </head>
@@ -274,6 +274,13 @@
                 </div>
 
                 <div class="settings-group-box">
+                    <div class="setting-item-row toggle-row">
+                        <label for="set-tcpfastopen"><span data-i18n="lbl_tcpfastopen">TCP Fast Open</span><small data-i18n="desc_tcpfastopen">Send data in the SYN of the connection to the server (sockopt.tcpFastOpen). Needs kernel and server support.</small></label>
+                        <input type="checkbox" id="set-tcpfastopen">
+                    </div>
+                </div>
+
+                <div class="settings-group-box">
                     <h4 data-i18n="group_network">Network Interfaces</h4>
                     <div class="setting-item-row">
                         <label data-i18n="lbl_mtu">Maximum Transmission Unit (MTU)</label>
@@ -452,6 +459,7 @@
                         <label for="set-rootengine"><span data-i18n="lbl_rootengine">Root engine</span><small data-i18n="desc_rootengine">Choose the approach that will proxy your traffic</small></label>
                         <select id="set-rootengine">
                             <option value="tun">TUN</option>
+                            <option value="tproxy">TPROXY</option>
                             <option value="bpf2socks">bpf2socks</option>
                         </select>
                     </div>
@@ -1763,6 +1771,38 @@ extras  uri, name, exclude</pre>
                             <option value="h3">h3</option>
                         </select>
                     </div>
+                    <div class="edit-item-field" id="spoof-toggle-field">
+                        <div class="setting-item-row toggle-row">
+                            <label for="edit-spoof-enabled"><span data-i18n="lbl_spoof">Spoof SNI</span><small data-i18n="hint_spoof">Fake SNI sent before the real handshake.</small></label>
+                            <input type="checkbox" id="edit-spoof-enabled" onchange="updateSpoofUi()">
+                        </div>
+                    </div>
+                    <div id="spoof-fields" style="display:none">
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_domain">Spoof domain</label>
+                        <input type="text" id="edit-spoof" placeholder="www.speedtest.com">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_method">Spoof method</label>
+                        <select id="edit-spoof-method">
+                            <option value="wrong-sequence">wrong-sequence</option>
+                            <option value="wrong-checksum">wrong-checksum</option>
+                            <option value="wrong-ack">wrong-ack</option>
+                            <option value="wrong-md5">wrong-md5</option>
+                            <option value="wrong-timestamp">wrong-timestamp</option>
+                            <option value="low-ttl">low-ttl</option>
+                        </select>
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_count">Spoof count</label>
+                        <input type="number" id="edit-spoof-count" min="1" step="1" placeholder="1">
+                    </div>
+                    <div class="edit-item-field">
+                        <label data-i18n="lbl_spoof_ttl">Spoof TTL</label>
+                        <input type="number" id="edit-spoof-ttl" min="1" max="255" step="1" placeholder="3">
+                        <small class="field-hint" data-i18n="hint_spoof_ttl">low-ttl only: IP TTL of the fake packet (default 3). Must be lower than the hop count to the server.</small>
+                    </div>
+                    </div>
                 </div>
 
                 <div id="subfields-tls-only" class="conditional-fields">
@@ -1956,11 +1996,10 @@ extras  uri, name, exclude</pre>
 
                 <div class="edit-item-field">
                     <label data-i18n="lbl_outbound_tag">outboundTag</label>
-                    <select id="rule-outbound">
-                        <option value="proxy" data-i18n="opt_outbound_proxy">proxy</option>
-                        <option value="direct" data-i18n="opt_outbound_direct">direct</option>
-                        <option value="block" data-i18n="opt_outbound_block">block</option>
-                    </select>
+                    <details id="rule-outbound">
+                        <summary></summary>
+                        <div class="outbound-options"></div>
+                    </details>
                 </div>
             </div>
         </div>
@@ -2204,6 +2243,7 @@ extras  uri, name, exclude</pre>
                         <option value="roundRobin" data-i18n="pg_type_roundRobin">Round robin (roundRobin)</option>
                         <option value="leastPing" data-i18n="pg_type_leastPing">Lowest ping (leastPing)</option>
                         <option value="leastLoad" data-i18n="pg_type_leastLoad">Most stable (leastLoad)</option>
+                        <option value="failover" data-i18n="pg_type_failover">Failover (node order)</option>
                     </select>
                 </div>
                 <div class="edit-item-field">

@@ -921,7 +921,7 @@ function _buildExtRuleOutbounds(settings) {
 // matters (group "1" must not swallow "11"), and a chain's earlier hops are tagged
 // `pghop-...` so it never joins the balancer by accident.
 const POLICY_GROUP_PREFIX = "group:";
-const POLICY_GROUP_TYPES = ["random", "roundRobin", "leastPing", "leastLoad"];
+const POLICY_GROUP_TYPES = ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
 const POLICY_PROBE_URL = "https://www.google.com/generate_204";
 
 // Converts one saved node into 1 outbound (N for an N-hop chain), tagged `tag`.
@@ -946,23 +946,30 @@ function _nodeUriToTaggedOutbounds(rawUri, tag, hopTag, inner) {
 // Returns { outbounds, balancers, balancerTagById, observatory, burstObservatory }.
 function _buildPolicyGroupOutbounds(settings) {
     const result = {
-        outbounds: [], balancers: [], balancerTagById: {},
+        outbounds: [], balancers: [], balancerTagById: {}, rules: [],
         observatory: null, burstObservatory: null
     };
     const groups = settings && settings.policyGroupsResolved;
     if (!Array.isArray(groups) || groups.length === 0) return result;
 
     const inner = Object.assign({}, settings, { routingRules: [], routeNodeUris: null, policyGroupsResolved: null });
-    const pingSubjects = [];
-    const loadSubjects = [];
+    // Xray has a single observer feature: every group shares one.
+    const subjects = [];
+    let hasLoad = false;
+    let hasFailover = false;
 
     groups.forEach(g => {
         if (!g || !/^[A-Za-z0-9_-]+$/.test(String(g.id || '')) || !Array.isArray(g.uris)) return;
         const prefix = `pg-${g.id}-`;
+        const failover = g.type === "failover";
+        const memberTags = [];
         let count = 0;
         g.uris.forEach(uri => {
-            const outs = _nodeUriToTaggedOutbounds(uri, `${prefix}${count}`, `pghop-${g.id}-${count}`, inner);
+            // failover selects one member per balancer; the trailing dash stops "-1" matching "-10"
+            const memberTag = `${prefix}${count}` + (failover ? "-" : "");
+            const outs = _nodeUriToTaggedOutbounds(uri, memberTag, `pghop-${g.id}-${count}`, inner);
             if (!outs) return;
+            memberTags.push(memberTag);
             result.outbounds.push(...outs);
             count++;
         });
@@ -970,39 +977,59 @@ function _buildPolicyGroupOutbounds(settings) {
 
         const type = POLICY_GROUP_TYPES.includes(g.type) ? g.type : "random";
         const tag = `pgb-${g.id}`;
-        result.balancers.push({
-            tag: tag,
-            selector: [prefix],
-            // If every member is observed dead, fall back to the main node
-            // rather than dropping traffic.
-            fallbackTag: "proxy",
-            strategy: { type: type }
-        });
         result.balancerTagById[g.id] = tag;
-        if (type === "leastPing") pingSubjects.push(prefix);
-        if (type === "leastLoad") loadSubjects.push(prefix);
+        subjects.push(prefix);
+        if (type === "leastLoad") hasLoad = true;
+
+        if (!failover) {
+            result.balancers.push({
+                tag: tag,
+                selector: [prefix],
+                // If every member is observed dead, fall back to the main node
+                // rather than dropping traffic.
+                fallbackTag: "proxy",
+                strategy: { type: type }
+            });
+            return;
+        }
+
+        // failover: one balancer per member. A dead member falls back to a
+        // loopback outbound that re-enters routing and hits the next balancer.
+        hasFailover = true;
+        memberTags.forEach((memberTag, i) => {
+            const last = i === memberTags.length - 1;
+            const hop = `pgl-${g.id}-${i + 1}`;
+            result.balancers.push({
+                tag: i === 0 ? tag : `${tag}-f${i}`,
+                selector: [memberTag],
+                fallbackTag: last ? "proxy" : hop,
+                strategy: { type: "random" }
+            });
+            if (last) return;
+            result.outbounds.push({ protocol: "loopback", tag: hop, settings: { inboundTag: `${hop}-in` } });
+            result.rules.push({ type: "field", inboundTag: [`${hop}-in`], balancerTag: `${tag}-f${i + 1}` });
+        });
     });
 
-    // leastPing needs `observatory`, leastLoad needs `burstObservatory`.
-    // Xray accepts one of each, so every group of that type shares it.
-    if (pingSubjects.length) {
-        result.observatory = {
-            subjectSelector: pingSubjects,
-            probeUrl: POLICY_PROBE_URL,
-            probeInterval: "1m",
-            enableConcurrency: true
-        };
-    }
-    if (loadSubjects.length) {
+    if (!subjects.length) return result;
+    // random / roundRobin also need an observer because they have a fallbackTag.
+    if (hasLoad) {
         result.burstObservatory = {
-            subjectSelector: loadSubjects,
+            subjectSelector: subjects,
             pingConfig: {
                 destination: POLICY_PROBE_URL,
                 connectivity: "",
-                interval: "5m",
-                sampling: 10,
+                interval: hasFailover ? "10s" : "5m",
+                sampling: hasFailover ? 3 : 10,
                 timeout: "5s"
             }
+        };
+    } else {
+        result.observatory = {
+            subjectSelector: subjects,
+            probeUrl: POLICY_PROBE_URL,
+            probeInterval: hasFailover ? "10s" : "1m",
+            enableConcurrency: true
         };
     }
     return result;
@@ -1082,6 +1109,37 @@ function _mergeFinalMask(streamSettings, userMask) {
     });
 
     if (Object.keys(merged).length > 0) streamSettings.finalmask = merged;
+}
+
+// SNI spoofing (tlsSettings / realitySettings): spoof, spoofMethod, spoofCount,
+// spoofTTL. spoofTTL only exists for the "low-ttl" method (xray-core rejects it
+// for the others), and is left out when empty so the core default (3) applies.
+// Returns {} when no spoof domain is set, so nothing is emitted.
+function _spoofTtlValue(method, ttl) {
+    if (method !== "low-ttl") return 0;
+    const n = parseInt(ttl, 10);
+    return n >= 1 && n <= 255 ? n : 0;
+}
+
+function _spoofFields(domain, method, count, ttl) {
+    if (!domain) return {};
+    const t = _spoofTtlValue(method, ttl);
+    return {
+        spoof: domain,
+        spoofMethod: method || "wrong-sequence",
+        spoofCount: parseInt(count, 10) > 0 ? parseInt(count, 10) : 1,
+        ...(t ? { spoofTTL: t } : {})
+    };
+}
+
+// The same values as link params / vmess JSON keys.
+function _copySpoofToQuery(q, settings) {
+    if (!settings.spoof) return;
+    q.spoof = settings.spoof;
+    if (settings.spoofMethod) q.spoofMethod = settings.spoofMethod;
+    if (settings.spoofCount) q.spoofCount = String(settings.spoofCount);
+    const t = _spoofTtlValue(settings.spoofMethod, settings.spoofTTL);
+    if (t) q.spoofTTL = String(t);
 }
 
 // dns.queryStrategy. Honors the explicit value; settings saved by older
@@ -1298,6 +1356,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         fragment_packets: "tlshello",
         fragment_length: "50-100",
         fragment_interval: "10-20",
+        tcpFastOpen: false,
         mtu: 1350,
         dnsViaProxy: true,
         hijackDns: true,
@@ -1368,6 +1427,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     serverName: c.sni || "",
                     alpn: c.alpn ? c.alpn.split(',') : undefined,
                     // "allowInsecure" was removed by Xray-core; never emit it into config.json.
+                    ..._spoofFields(c.spoof, c.spoofMethod, c.spoofCount, c.spoofTTL),
                     ...(c.ech ? { echConfigList: c.ech } : {}),
                     ...(c.vcn ? { verifyPeerCertByName: c.vcn } : {})
                 };
@@ -1469,6 +1529,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                         publicKey: p.get('pbk') || "",
                         shortId: p.get('sid') || "",
                         spiderX: p.get('spx') || "",
+                        ..._spoofFields(p.get('spoof'), p.get('spoofMethod'), p.get('spoofCount'), p.get('spoofTTL')),
                         ...(p.get('pqv') ? { mldsa65Verify: p.get('pqv') } : {})
                     };
                 } else {
@@ -1477,6 +1538,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                         alpn: p.get('alpn') ? p.get('alpn').split(',') : undefined,
                         fingerprint: p.get('fp') || undefined,
                         // "allowInsecure" was removed by Xray-core; never emit it into config.json.
+                        ..._spoofFields(p.get('spoof'), p.get('spoofMethod'), p.get('spoofCount'), p.get('spoofTTL')),
                         ...(p.get('ech') ? { echConfigList: p.get('ech') } : {}),
                         ...(p.get('vcn') ? { verifyPeerCertByName: p.get('vcn') } : {})
                     };
@@ -1647,6 +1709,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                                 publicKey: ssParams.get('pbk') || "",
                                 shortId: ssParams.get('sid') || "",
                                 spiderX: ssParams.get('spx') || "",
+                                ..._spoofFields(ssParams.get('spoof'), ssParams.get('spoofMethod'), ssParams.get('spoofCount'), ssParams.get('spoofTTL')),
                                 ...(ssParams.get('pqv') ? { mldsa65Verify: ssParams.get('pqv') } : {})
                             };
                         } else {
@@ -1655,6 +1718,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                                 alpn: ssParams.get('alpn') ? ssParams.get('alpn').split(',') : undefined,
                                 fingerprint: ssParams.get('fp') || undefined,
                                 // "allowInsecure" was removed by Xray-core; never emit it into config.json.
+                                ..._spoofFields(ssParams.get('spoof'), ssParams.get('spoofMethod'), ssParams.get('spoofCount'), ssParams.get('spoofTTL')),
                                 ...(ssParams.get('ech') ? { echConfigList: ssParams.get('ech') } : {}),
                                 ...(ssParams.get('vcn') ? { verifyPeerCertByName: ssParams.get('vcn') } : {})
                             };
@@ -2062,6 +2126,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         };
     }
 
+    // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy outbound (not on `direct`)
+    if (settings.tcpFastOpen && !isDirectOnly) {
+        outbound.streamSettings.sockopt.tcpFastOpen = true;
+    }
+
     const dnsOutboundTag = settings.dnsViaProxy ? "proxy" : "direct";
     // Hijack DNS: client DNS (port 53 from tun-in / socks-test-in) goes to the
     // `dns` outbound so Xray's DNS module resolves it; the module's own
@@ -2190,9 +2259,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // Policy groups (routing.balancers) used by rules.
     const policyGroups = _buildPolicyGroupOutbounds(settings);
 
-    // bpf2socks root engine: the service recognises it by the flow account. The inbound keeps the tag
-    // "tun-in", so every routing and DNS-hijack rule applies to it unchanged.
+    // Root engine selection: bpf2socks (recognised by flow account) or tproxy (recognised by
+    // sockopt.tproxy === "tproxy"). Both keep tag "tun-in" so routing and DNS rules apply unchanged.
     const useBpf = !is_nonroot && settings.rootEngine === "bpf2socks";
+    const useTproxy = !is_nonroot && settings.rootEngine === "tproxy";
 
     const fullConfig = {
         log: { 
@@ -2241,6 +2311,24 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
+            } : useTproxy ? {
+                "tag": "tun-in",
+                "port": 810,
+                "protocol": "dokodemo-door",
+                "settings": {
+                    "network": "tcp,udp",
+                    "followRedirect": true
+                },
+                "sniffing": {
+                    "enabled": settings.sniffing,
+                    "destOverride": sniffDestOverride,
+                    "routeOnly": settings.routeOnly
+                },
+                "streamSettings": {
+                    "sockopt": {
+                        "tproxy": "tproxy"
+                    }
+                }
             } : {
                 // Real device-wide traffic path (replaces hev-socks5-tunnel).
                 // openxtun opens xraytun0 and hands the fd to xray via
@@ -2275,10 +2363,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 }
             },
             {
-                "protocol": "blackhole",
+                "protocol": "freedom",
                 "tag": "block",
                 "settings": {
-                    "response": { "type": "http" }
+                    // delay 0 + no log: same behavior as the old blackhole (firewall default delay is 30-90 s)
+                    "firewall": [{ "action": "block", "delay": 0, "logLevel": "none", "reply": { "type": "http" } }]
                 }
             },
             ...(hijackDns ? [{ "protocol": "dns", "tag": "dns-out" }] : []),
@@ -2376,6 +2465,9 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         }
     };
 
+    // Failover hops go first so that no other rule (e.g. port 53) catches the re-dispatched traffic.
+    fullConfig.routing.rules.unshift(...policyGroups.rules);
+
     // Active policy group: every rule that would send traffic to the main
     // `proxy` outbound goes through the group's balancer instead.
     const activeBal = settings.activeGroupId && policyGroups.balancerTagById[settings.activeGroupId];
@@ -2388,9 +2480,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         });
     }
 
-    // bpf2socks hooks IPv6 even when it is switched off (the tun engine drops it in the firewall instead).
+    // bpf2socks hooks IPv6 even when it is switched off; tproxy keeps IPv6 :53 open for dns-out
+    // while blocking non-DNS IPv6 in both the firewall and Xray routing.
     if (useBpf && settings.enableIPv6 !== true) {
         fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" });
+    } else if (useTproxy && settings.enableIPv6 !== true) {
+        const blk6 = { "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" };
+        if (hijackDns && fullConfig.routing.rules.length > 0) fullConfig.routing.rules.splice(1, 0, blk6);
+        else fullConfig.routing.rules.unshift(blk6);
     }
 
     if (policyGroups.observatory) fullConfig.observatory = policyGroups.observatory;
@@ -2494,6 +2591,7 @@ function convert_outbound_to_uri(outbound) {
                 ech:  tls.echConfigList || '',
                 alpn: tls.alpn ? tls.alpn.join(',') : ''
             };
+            _copySpoofToQuery(obj, tls);
 
             if (net === 'ws') {
                 obj.path = (ss.wsSettings || {}).path || '/';
@@ -2556,6 +2654,7 @@ function convert_outbound_to_uri(outbound) {
                 if (tls.verifyPeerCertByName) q.vcn = tls.verifyPeerCertByName;
                 if (tls.echConfigList) q.ech = tls.echConfigList;
                 if (tls.alpn?.length) q.alpn = tls.alpn.join(',');
+                _copySpoofToQuery(q, tls);
             } else if (sec === 'reality') {
                 const r = ss.realitySettings || {};
                 if (r.serverName)  q.sni = r.serverName;
@@ -2564,6 +2663,7 @@ function convert_outbound_to_uri(outbound) {
                 if (r.shortId)     q.sid = r.shortId;
                 if (r.spiderX)     q.spx = r.spiderX;
                 if (r.mldsa65Verify) q.pqv = r.mldsa65Verify;
+                _copySpoofToQuery(q, r);
             }
 
             if (net === 'ws') {
@@ -2664,6 +2764,7 @@ function convert_outbound_to_uri(outbound) {
                 if (tls.verifyPeerCertByName) q.vcn = tls.verifyPeerCertByName;
                 if (tls.echConfigList) q.ech = tls.echConfigList;
                 if (tls.alpn?.length) q.alpn = tls.alpn.join(',');
+                _copySpoofToQuery(q, tls);
             } else if (sec === 'reality') {
                 const r = ss.realitySettings || {};
                 if (r.serverName)  q.sni = r.serverName;
@@ -2672,6 +2773,7 @@ function convert_outbound_to_uri(outbound) {
                 if (r.shortId)     q.sid = r.shortId;
                 if (r.spiderX)     q.spx = r.spiderX;
                 if (r.mldsa65Verify) q.pqv = r.mldsa65Verify;
+                _copySpoofToQuery(q, r);
             }
 
             if (net === 'ws') {

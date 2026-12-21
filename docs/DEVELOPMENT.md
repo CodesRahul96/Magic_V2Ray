@@ -228,6 +228,15 @@ Important points:
 
 **Updating the fork:** rebase the 5 commits onto the new upstream tag, `go test ./app/dns/... ./infra/conf/...`, push `huskydg/xhuskydg`, bump the submodule pointer, rebuild with `./build.sh --update-xray`. Keep this table in sync.
 
+### 6.4b Root engine `tproxy` (experimental)
+
+Selected with **Root engine = TPROXY** (`rootEngine = "tproxy"`); root mode only. No TUN device: the kernel's `xt_TPROXY` hands marked packets to Xray's `dokodemo-door` inbound (tag `tun-in`, port `TPROXY_PORT` = 810, `sockopt.tproxy = "tproxy"`), so every routing / DNS rule keeps working unchanged. Implemented in `tproxy.c`:
+
+* **Local traffic** is filtered in `mangle/OUTPUT` (`XRAY_TP_OUT`): Xray itself (uid `9999`, plus the unique gid `MV_XRAY_BPF_GID` as a fallback on kernels < 4.3 without ambient capabilities), Exclude Apps, bypass interfaces, `networkMode`, radio (1001), clatd, IPsec/VoWiFi and the device's own addresses return unmarked; the rest is marked `PROXY_MARK`.
+* **Marked packets** match `ip rule pref 990 fwmark ... lookup 100` (`local default dev lo`) and re-enter `mangle/PREROUTING` (`XRAY_TP_PRE`) on `lo`, where `TPROXY` delivers them to the listener. Pref `990`/`995` stay ahead of the uid → upstream rule at pref `1000`.
+* **Hotspot clients** (`allowTether`) are intercepted only on detected AP/USB/BT-PAN interfaces, with a connected-subnet reply table (106). A netlink monitor keeps `XRAY_TP_LOCAL`, the hotspot hooks and the reply routes in sync on handovers.
+* IPv6 non-DNS traffic is dropped by `XRAY_TP_V6BLK` (and by a routing rule) while IPv6 is off.
+
 ### 6.5 Root engine `bpf2socks` (experimental)
 
 Selected with **Root engine** in the WebUI (`rootEngine`, default `tun`); root mode only. eBPF hooks redirect app sockets to the `bpf2socks` bridge, which forwards TCP/UDP to an Xray SOCKS inbound. There is no TUN device, `PROXY_MARK` or table 100. **ICMP is not carried**; echo requests are answered on the device (see **Fake ICMP echo** below).
@@ -321,6 +330,10 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 4. Result is written (base64, via `writeFileB64`) to `config.v3.json`.
 5. WebUI calls `proxy_control start|reload|restart`.
 
+### The `block` outbound
+
+`block` is a `freedom` outbound with a catch-all `firewall` rule; the `blackhole` protocol is deprecated in Xray. It is defined in `helper.js`, `vars.js` (Professional-mode template) and `NonRootEnv.java` (hotspot bridge). Keep `delay: 0` (the default holds each blocked connection for 30-90 s) and never set `sockopt.dialerProxy` on it, because Xray then ignores `firewall` and the traffic goes out. User-supplied `blackhole` outbounds are still accepted.
+
 ### Security rules for WebUI code (enforced by CI)
 
 * Never interpolate untrusted values into `execShell(\`…\`)`; use `writeFileB64()` for file contents.
@@ -344,7 +357,7 @@ Plain JS (no bundler), loaded by `index.html` in a fixed order (`native-shim.js`
 | Upstream interface | uid rule (`iface.c`); Auto (Workaround) adds `GetRealInterface` | greyed out |
 | Traffic Monitor | `traffic.c` (per-client counters at hotspot interface; block/limit by MAC) | tunnel totals via `TrafficMeter` only |
 | `process` routing rules | Xray fork reads `/proc/net/*` and matches the socket's owner **UID** (§6.4) | `UidLookupServer` over abstract socket `MV_UID_SOCK` (`getConnectionOwnerUid`) |
-| Subscription auto-update | `subupdate.c` (hourly worker) | WebUI/Java (`UpdateChecker` is for the app itself) |
+| Subscription auto-update | `subupdate.c` (hourly worker) | `SubUpdateJobService` (hourly job) → `SubUpdater.java`, same files as root |
 | Latency monitor | `latency.c` (HTTP `generate_204` through SOCKS inbound on one kept-alive connection, time to first byte, no TLS) | `LatencyProbe.java` via `ksu.latencyProbe` (same method) |
 | Node tests | `tcping`, `obsprobe` run via `runas` as the Xray uid | same applets |
 | Remote WebUI | `webui.c` supervises an `app_process` daemon | `RemoteWebService` foreground service |
@@ -456,6 +469,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 | `hijackDns` | `true` | Port-53 traffic from `tun-in`/`socks-test-in` → `dns-out` → Xray DNS module (prevents leaks) |
 | `mux`, `mux_connections` | `false`, `8` | Mux on the proxy outbound |
 | `fragment`, `fragment_packets`, `fragment_length`, `fragment_interval` | `false`, `"tlshello"`, `"50-100"`, `"10-20"` | Freedom fragment |
+| `tcpFastOpen` | `false` | `streamSettings.sockopt.tcpFastOpen = true` on every proxy outbound (not `direct`) |
 | `mtu` | `1350` | Tun MTU (**Native**; valid 1280–9000) |
 | `exposeSocks`, `exposeSocksPort`, `exposeSocksAuth`, `exposeSocksUser`, `exposeSocksPass` | `false`, `10808`, `false`, `""`, `""` | Extra `socks-in` inbound on `0.0.0.0`/`::` for LAN devices (`buildExposedSocksInbounds`) |
 | `localDns`, `fakeDnsLocal` | `false`, `false` | Local DNS pinning / FakeDNS (not available on the built-in `freedom://` node) |
@@ -467,7 +481,7 @@ Stored in `settings.base64` (JSON) and defined in `app/src/main/assets/webroot/v
 
 | Key | Default | Effect |
 |---|---|---|
-| `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`bpf2socks`) and the generated bridge token (§6.5) |
+| `rootEngine`, `bpfToken` | `"tun"`, `""` | Root engine (`tun`/`tproxy`/`bpf2socks`) and the generated bridge token (§6.4b, §6.5) |
 | `enableIPv6` | `false` | **Native.** Adds v6 tun address, v6 mark rules; off = v6 unreachable/dropped |
 | `enableIPv6ULA` | `false` | **Native.** ULA decoy address on the active interface (`ula.c`), both root engines. The `default` route (metric 9999) goes into that interface's own table, with no extra table or rule. Xray sees it too, so without native IPv6 its IPv6 dials go to the decoy and fail |
 | `networkMode` | `0` | **Native.** `0` all networks, `1` Wi-Fi/Ethernet only, `2` mobile only (non-root: re-establishes tunnel per network) |

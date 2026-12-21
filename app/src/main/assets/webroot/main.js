@@ -255,7 +255,26 @@ function writeFileB64(path, content, callback) {
     step('', '', 0);
 }
 
+// A category's display name and subscription URL are both editable. Neither is its identity.
+function _ensureSubscriptionIds() {
+    const taken = new Set();
+    let changed = false;
+    for (const cat of Object.values(profiles)) {
+        if (!cat) continue;
+        if (typeof cat.id !== 'string' || !cat.id || taken.has(cat.id)) {
+            do {
+                const words = crypto.getRandomValues(new Uint32Array(4));
+                cat.id = 's_' + Array.from(words, n => n.toString(36)).join('');
+            } while (taken.has(cat.id));
+            changed = true;
+        }
+        taken.add(cat.id);
+    }
+    return changed;
+}
+
 function saveProfiles() {
+    _ensureSubscriptionIds();
     writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)));
     syncAutocheckList();
     syncProviderNodesToNative();
@@ -511,10 +530,9 @@ async function resolveOutboundViaSystemDns(configStr, opts = {}) {
         if (!servers.length) return configStr;
 
         const resolveOne = opts.cache ? _resolveDomainCached : _resolveDomainViaServers;
-        const work = Promise.all(domains.map(async d => [d, await resolveOne(d, servers)]));
-        const timeout = new Promise(r => setTimeout(() => r(null), opts.timeoutMs || SYSDNS_TOTAL_TIMEOUT_MS));
-        const results = await Promise.race([work, timeout]);
-        if (!results) return configStr;
+        // One deadline, applied per domain: a slow DoH server name must not throw away the node's own answer.
+        const timeout = new Promise(r => setTimeout(() => r([]), opts.timeoutMs || SYSDNS_TOTAL_TIMEOUT_MS));
+        const results = await Promise.all(domains.map(async d => [d, await Promise.race([resolveOne(d, servers), timeout])]));
 
         if (!cfg.dns || typeof cfg.dns !== 'object') cfg.dns = {};
         const hosts = (cfg.dns.hosts && typeof cfg.dns.hosts === 'object') ? cfg.dns.hosts : {};
@@ -951,6 +969,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
+// Spoof SNI toggle of the node editor: the fields only show while it is on. It needs the root engine (raw
+// packets), so in non-root mode it is greyed out and cannot be switched on.
+function updateSpoofUi() {
+    const on = !!document.getElementById('edit-spoof-enabled')?.checked;
+    const box = document.getElementById('spoof-fields');
+    if (box) box.style.display = on ? '' : 'none';
+}
+function lockSpoofToggleForNonRoot() {
+    const cb = document.getElementById('edit-spoof-enabled');
+    const row = cb ? cb.closest('.setting-item-row') : null;
+    if (!cb || !row) return;
+    cb.disabled = !!MV_NONROOT;
+    row.classList.toggle('root-only-disabled', !!MV_NONROOT);
+    row.title = MV_NONROOT ? t('hint_root_only') : '';
+}
+
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
 // engine is a VpnService, so everything that is implemented with iptables / ip rules / netlink
 // is greyed out (the values are still saved, they just have no effect).
@@ -1653,6 +1687,7 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         return false;
     }
 
+    const previous = isReload && !silent ? profiles[category]?.nodes : null;
     // Flags already looked up survive a reload: node ids are stable hashes.
     const _oldFlags = new Map();
     if (isReload && profiles[category]) {
@@ -1712,9 +1747,13 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
     }
  
     if (!silent) {            // silent callers (background import) save and render once at the end
+        const routeChanges = previous && _syncRouteNodes(profiles[category], previous);
         saveProfiles();
         renderProfiles();
         _refreshIfPolicyGroupsUsed();
+        if (routeChanges?.changed) writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
+        if (routeChanges?.missing) showToast(t('toast_route_node_invalid'), 'error');
+        else if (routeChanges?.changed) showToast(t('toast_route_node_updated'), 'info');
         autoFetchFlags(category);
     }
     return true;
@@ -1985,36 +2024,114 @@ function parseProxyUri(uri) {
     }
 }
 
-// Routing rules may target a saved node by its remark instead of
-// proxy/direct/block. _collectRouteNodeUris() returns { remark: rawUri } for
-// every such node used by an enabled rule (first node with that remark wins, in
-// profile order - the same order the rule editor lists them). helper.js turns
-// these into extra outbounds.
+// Legacy rules use the first matching remark. New selections also store the
+// subscription and node IDs; their display names need not be unique.
 const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block'];
 
 function _nodeRemark(node) {
     return (node && (node.name || node.address)) || '';
 }
 
-function _findNodeByRemark(remark) {
+function _ruleOutboundFields(rule) {
+    const fields = { outboundTag: String(rule.outboundTag || 'proxy') };
+    if (typeof rule.subscriptionId === 'string' && rule.subscriptionId) fields.subscriptionId = rule.subscriptionId;
+    if (typeof rule.nodeId === 'string' && rule.nodeId) fields.nodeId = rule.nodeId;
+    return fields;
+}
+
+function _ruleOutboundType(rule) {
+    if (rule.subscriptionId || rule.nodeId) return 'node';
+    const tag = rule.outboundTag || 'proxy';
+    if (ROUTING_BUILTIN_TAGS_UI.includes(tag)) return 'builtin';
+    return tag.startsWith(POLICY_GROUP_PREFIX) ? 'group' : 'node';
+}
+
+// Number duplicates for display only. Build this once per expanded category.
+function _routeNodeLabels(category) {
+    const groups = new Map(), labels = new Map();
+    for (const node of profiles[category].nodes) {
+        if (_isGroupNode(node)) continue;
+        const name = _nodeRemark(node);
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(node);
+        labels.set(node, name);
+    }
+    for (const [name, nodes] of groups) {
+        if (nodes.length > 1) nodes.forEach((n, i) => labels.set(n, `${name} (${i + 1})`));
+    }
+    return labels;
+}
+
+function _uniqueRouteNode(nodes, name) {
+    const matches = nodes.filter(n => !_isGroupNode(n) && _nodeRemark(n) === name);
+    return matches.length === 1 ? matches[0] : null;
+}
+
+function _boundRouteNode(nodes, rule) {
+    return rule.nodeId ? nodes.find(n => !_isGroupNode(n) && n.id === rule.nodeId)
+        : _uniqueRouteNode(nodes, rule.outboundTag);
+}
+
+function _resolveRouteNode(rule) {
+    if (rule.nodeId && !rule.subscriptionId) return null;
     for (const category of Object.keys(profiles)) {
-        const node = (profiles[category]?.nodes || []).find(n => !_isGroupNode(n) && _nodeRemark(n) === remark);
-        if (node) return node;
+        const cat = profiles[category];
+        if (rule.subscriptionId && cat?.id !== rule.subscriptionId) continue;
+        const node = rule.subscriptionId ? _boundRouteNode(cat.nodes, rule)
+            : cat?.nodes?.find(n => !_isGroupNode(n) && _nodeRemark(n) === rule.outboundTag);
+        if (node) return { category, node };
     }
     return null;
 }
 
-function _collectRouteNodeUris() {
-    const map = {};
-    (advSettings.routingRules || []).forEach(r => {
-        if (!r || r.enabled === false) return;
-        const remark = r.outboundTag;
-        if (!remark || ROUTING_BUILTIN_TAGS_UI.includes(remark) || remark in map) return;
-        if (remark.indexOf(POLICY_GROUP_PREFIX) === 0) return; // handled by _collectPolicyGroupsResolved()
-        const node = _findNodeByRemark(remark);
-        if (node && node.rawUri) map[remark] = node.rawUri;
-    });
-    return map;
+// Only a refresh can recover a missing ID by name. Both lists must have
+// exactly one match, otherwise deleting a duplicate could switch the route.
+function _syncRouteNodes(cat, previous) {
+    let changed = false, missing = false;
+    for (const rule of advSettings.routingRules || []) {
+        if (!rule || !cat.id || rule.subscriptionId !== cat.id) continue;
+        let node = _boundRouteNode(cat.nodes, rule);
+        if (!node) {
+            if (!previous.some(n => n.id === rule.nodeId)) continue;
+            const old = _uniqueRouteNode(previous, rule.outboundTag);
+            if (old?.id === rule.nodeId) node = _uniqueRouteNode(cat.nodes, rule.outboundTag);
+            if (!node) { missing = true; continue; }
+        }
+        if (rule.nodeId !== node.id || rule.outboundTag !== _nodeRemark(node)) {
+            rule.nodeId = node.id;
+            rule.outboundTag = _nodeRemark(node);
+            changed = true;
+        }
+    }
+    return { changed, missing };
+}
+
+function _syncRouteNodeName(cat, index, node) {
+    const name = _nodeRemark(node);
+    if (!cat.id || name === _nodeRemark(cat.nodes[index])) return;
+    const rules = (advSettings.routingRules || []).filter(r => r?.subscriptionId === cat.id && r.nodeId === node.id);
+    if (!rules.length) return;
+    rules.forEach(r => { r.outboundTag = name; });
+    writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
+}
+
+// helper.js already turns {remark: URI} into node outbounds. Give bound
+// rules a private remark only in the generated copy, never in saved rules.
+function _resolveRouteTargets() {
+    const routeNodeUris = Object.create(null);
+    const routingRules = (advSettings.routingRules || []).map(rule => {
+        if (!rule || rule.enabled === false || rule.ext === true) return rule;
+        if (_ruleOutboundType(rule) !== 'node') return rule;
+        const tag = rule.outboundTag;
+        const node = _resolveRouteNode(rule)?.node;
+        if (!node?.rawUri) return null;
+        // Keep legacy names out of the ID namespace, even when they start with "ref:".
+        const key = rule.subscriptionId ? `ref:id:${rule.subscriptionId}:${node.id}`
+            : tag.startsWith('ref:') ? `ref:name:${tag}` : tag;
+        routeNodeUris[key] = node.rawUri;
+        return key === tag ? rule : { ...rule, outboundTag: key };
+    }).filter(Boolean);
+    return { routingRules, routeNodeUris };
 }
 
 // "DNS Configuration" off: its settings are ignored and the defaults apply (the saved values are kept).
@@ -2028,7 +2145,7 @@ function dnsSetting(key) {
 function _resolveXrayConfig(rawUri) {
     // A copy, so routeNodeUris never leaks into the persisted advSettings.
     const genSettings = Object.assign({}, dnsSettingsFor(advSettings), {
-        routeNodeUris: _collectRouteNodeUris(),
+        ..._resolveRouteTargets(),
         policyGroupsResolved: _collectPolicyGroupsResolved()
     });
     let config_json = {};
@@ -2584,6 +2701,7 @@ function getFullNodeDetails(node) {
         pcs: "",
         ech: "",
         vcn: "",
+        spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "",
         alterId: "0",
         headerType: "none",
         // WireGuard
@@ -2700,6 +2818,10 @@ function getFullNodeDetails(node) {
             d.sni = p.get('sni') || '';
             d.alpn = p.get('alpn') || '';
             d.fingerprint = p.get('fp') || 'chrome';
+            d.spoof = p.get('spoof') || '';
+            d.spoofMethod = p.get('spoofMethod') || 'wrong-sequence';
+            d.spoofCount = p.get('spoofCount') || '1';
+            d.spoofTTL = p.get('spoofTTL') || '';
             d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1' || p.get('allowInsecure') === 'true';
             d.pcs = p.get('pcs') || '';
             d.ech = p.get('ech') || '';
@@ -2797,6 +2919,10 @@ function getFullNodeDetails(node) {
                     d.sni = p.get('sni') || '';
                     d.alpn = p.get('alpn') || '';
                     d.fingerprint = p.get('fp') || 'chrome';
+                    d.spoof = p.get('spoof') || '';
+                    d.spoofMethod = p.get('spoofMethod') || 'wrong-sequence';
+                    d.spoofCount = p.get('spoofCount') || '1';
+            d.spoofTTL = p.get('spoofTTL') || '';
                     d.allowInsecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1' || p.get('allowInsecure') === 'true';
                     d.pcs = p.get('pcs') || '';
                     d.ech = p.get('ech') || '';
@@ -2974,6 +3100,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.sni) params.set('sni', d.sni);
             if (d.alpn) params.set('alpn', d.alpn);
             if (d.fingerprint) params.set('fp', d.fingerprint);
+            if (d.spoof) {
+                params.set('spoof', d.spoof);
+                params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
+                params.set('spoofCount', d.spoofCount || '1');
+                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+            }
         }
         if (d.security === 'tls') {
             // "allowInsecure" was removed by Xray-core; never emit it into the exported URI.
@@ -3153,6 +3285,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.pcs) c.pcs = d.pcs;
             if (d.ech) c.ech = d.ech;
             if (d.vcn) c.vcn = d.vcn;
+            if (d.spoof) {
+                c.spoof = d.spoof;
+                c.spoofMethod = d.spoofMethod || "wrong-sequence";
+                c.spoofCount = parseInt(d.spoofCount, 10) || 1;
+                c.spoofTTL = d.spoofTTL || "";
+            }
         }
         if (d.network === 'tcp') {
             c.type = d.tcpHeaderType || "none";
@@ -3188,6 +3326,12 @@ function serializeNodeDetailsToUri(d, protocol) {
             if (d.sni) params.set('sni', d.sni);
             if (d.alpn) params.set('alpn', d.alpn);
             if (d.fingerprint) params.set('fp', d.fingerprint);
+            if (d.spoof) {
+                params.set('spoof', d.spoof);
+                params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
+                params.set('spoofCount', d.spoofCount || '1');
+                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+            }
         }
         if (d.security === 'tls') {
             // "allowInsecure" was removed by Xray-core; never emit it into the exported URI.
@@ -3414,7 +3558,7 @@ function _populateEditModal(node, isNew = false) {
         xhttpPath: "/", xhttpExtra: "", xdriveService: "google-drive", xdriveFolder: "", xdriveSecrets: "", 
         xdriveExtra: "", finalMask: "", h2Host: "", h2Path: "/", grpcMode: "gun",
         grpcAuth: "", grpcServiceName: "", security: node.security || "none", sni: "",
-        fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", alterId: "0",
+        fingerprint: "chrome", alpn: "", publicKey: "", shortId: "", spiderX: "", pqv: "", spoof: "", spoofMethod: "wrong-sequence", spoofCount: "1", spoofTTL: "", alterId: "0",
         headerType: "none", wgSecretKey: "", wgPublicKey: "", wgPresharedKey: "",
         wgReserved: "", wgLocalAddress: "172.16.0.2/32", hy2ObfsPassword: "",
         hy2ObfsType: "", hy2MinPacket: "", hy2MaxPacket: "",
@@ -3480,6 +3624,13 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-security').value = d.security;
     document.getElementById('edit-sni').value = d.sni;
     document.getElementById('edit-fingerprint').value = d.fingerprint;
+    document.getElementById('edit-spoof').value = d.spoof || '';
+    document.getElementById('edit-spoof-enabled').checked = !MV_NONROOT && !!d.spoof;
+    lockSpoofToggleForNonRoot();
+    updateSpoofUi();
+    document.getElementById('edit-spoof-method').value = d.spoofMethod || 'wrong-sequence';
+    document.getElementById('edit-spoof-count').value = d.spoofCount || '1';
+    document.getElementById('edit-spoof-ttl').value = d.spoofTTL || '';
     _setAlpnSelect('edit-alpn', d.alpn);
     document.getElementById('edit-allowinsecure').checked = !!d.allowInsecure;
     document.getElementById('edit-pcs').value = d.pcs || '';
@@ -3699,6 +3850,11 @@ function _collectEditFormData() {
         security: document.getElementById('edit-security').value,
         sni: document.getElementById('edit-sni').value.trim(),
         fingerprint: document.getElementById('edit-fingerprint').value,
+        // non-root: the toggle is locked off and its fields hidden, so keep whatever the node already had
+        spoof: (MV_NONROOT || document.getElementById('edit-spoof-enabled').checked) ? document.getElementById('edit-spoof').value.trim() : '',
+        spoofMethod: document.getElementById('edit-spoof-method').value,
+        spoofCount: document.getElementById('edit-spoof-count').value.trim() || "1",
+        spoofTTL: document.getElementById('edit-spoof-ttl').value.trim(),
         alpn: document.getElementById('edit-alpn').value.trim(),
         // "allowInsecure" was removed by Xray-core; always save as false, ignoring the (disabled) checkbox.
         allowInsecure: false,
@@ -3853,6 +4009,7 @@ function saveEditedNode() {
         const nodeIdx = profiles[currentEditingCategory]?.nodes?.findIndex(n => n.id === currentEditingNodeId);
         if (nodeIdx === -1) return;
         if (destCat === currentEditingCategory) {
+            _syncRouteNodeName(profiles[destCat], nodeIdx, nodeEntry);
             profiles[currentEditingCategory].nodes[nodeIdx] = nodeEntry;
         } else {
             // Moved to another category while editing. Ids are only unique
@@ -4243,6 +4400,7 @@ function saveProxyChain() {
     if (editingId && editingCat) {
         const idx = profiles[editingCat]?.nodes?.findIndex(n => n.id === editingId);
         if (idx !== undefined && idx !== -1) {
+            _syncRouteNodeName(profiles[editingCat], idx, chainEntry);
             profiles[editingCat].nodes[idx] = chainEntry;
             // Regenerate config if this chain is active
             if (activeConfig === `${editingCat}:${editingId}`) {
@@ -5116,6 +5274,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-fragment-length').value = advSettings.fragment_length || "50-100";
     document.getElementById('set-fragment-interval').value = advSettings.fragment_interval || "10-20";
     toggleSubSettingField('set-fragment', 'fragment-sub-fields');
+    document.getElementById('set-tcpfastopen').checked = !!advSettings.tcpFastOpen;
 
     document.getElementById('set-mtu').value = advSettings.mtu || 1350;
 
@@ -5131,7 +5290,9 @@ function bindSettingsToFormView() {
     refreshUpstreamIfaceOptions(advSettings.upstreamIface);
     document.getElementById('set-allowtether').checked = advSettings.allowTether !== false;
     updateTetherOffloadWarning();
-    document.getElementById('set-rootengine').value = advSettings.rootEngine === 'bpf2socks' ? 'bpf2socks' : 'tun';
+    document.getElementById('set-rootengine').value =
+        (advSettings.rootEngine === 'bpf2socks' || advSettings.rootEngine === 'tproxy')
+            ? advSettings.rootEngine : 'tun';
     document.getElementById('set-bypassvpn').checked = advSettings.bypassVpnService !== false;
     migrateLanBypassSetting();
     renderLanBypassList();
@@ -5186,6 +5347,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     advSettings.fragment_packets = document.getElementById('set-fragment-packets').value;
     advSettings.fragment_length = document.getElementById('set-fragment-length').value || "50-100";
     advSettings.fragment_interval = document.getElementById('set-fragment-interval').value || "10-20";
+    advSettings.tcpFastOpen = document.getElementById('set-tcpfastopen').checked;
 
     { const m = parseInt(document.getElementById('set-mtu').value, 10); advSettings.mtu = (m >= 1280 && m <= 9000) ? m : 1350; }
 
@@ -5230,7 +5392,10 @@ function saveNetworkSettingsForm() {
     advSettings.enableIPv6 = document.getElementById('set-enableipv6').checked;
     advSettings.enableIPv6ULA = document.getElementById('set-enableipv6ula').checked;
     advSettings.allowTether = document.getElementById('set-allowtether').checked;
-    advSettings.rootEngine = document.getElementById('set-rootengine').value;
+    {
+        const re = document.getElementById('set-rootengine').value;
+        advSettings.rootEngine = (re === 'bpf2socks' || re === 'tproxy') ? re : 'tun';
+    }
     advSettings.bypassVpnService = document.getElementById('set-bypassvpn').checked;
     advSettings.lanProxyCidrs = collectLanProxyCidrs();
     delete advSettings.includeLan;
@@ -5638,6 +5803,7 @@ function renderRoutingRules() {
     const emptyState = document.getElementById('routing-empty-state');
     if (!container) return;
 
+    const labels = new Map();
     const rules = Array.isArray(advSettings.routingRules) ? advSettings.routingRules : [];
     container.innerHTML = '';
 
@@ -5688,17 +5854,23 @@ function renderRoutingRules() {
         const badge = document.createElement('span');
         const tag = rule.outboundTag || 'proxy';
         let badgeText = tag;
-        if (ROUTING_BUILTIN_TAGS_UI.includes(tag)) {
+        const type = _ruleOutboundType(rule);
+        if (type === 'builtin') {
             badge.className = `routing-rule-outbound-badge tag-${tag}`;
-        } else if (tag.indexOf(POLICY_GROUP_PREFIX) === 0) {
+        } else if (type === 'group') {
             const g = _findPolicyGroup(tag.slice(POLICY_GROUP_PREFIX.length));
             badge.className = `routing-rule-outbound-badge tag-group${g ? '' : ' tag-missing'}`;
             badgeText = g ? g.name : t('opt_outbound_group_missing');
         } else {
             // Saved-node remark: free text, so never put it into the class name.
-            const exists = !!_findNodeByRemark(tag);
-            badge.className = `routing-rule-outbound-badge tag-node${exists ? '' : ' tag-missing'}`;
-            if (!exists) badge.title = t('opt_outbound_node_missing', { name: tag });
+            const target = _resolveRouteNode(rule);
+            badge.className = `routing-rule-outbound-badge tag-node${target ? '' : ' tag-missing'}`;
+            if (!target) badge.title = t('opt_outbound_node_missing', { name: tag });
+            else if (rule.subscriptionId) {
+                const { category, node } = target;
+                if (!labels.has(category)) labels.set(category, _routeNodeLabels(category));
+                badgeText = `[${category}] ${labels.get(category).get(node)}`;
+            }
         }
         badge.textContent = badgeText;
         info.appendChild(badge);
@@ -5750,57 +5922,74 @@ function moveRoutingRule(index, delta) {
     _routingPersistTimer = setTimeout(persistRoutingRules, 800);
 }
 
-// Rebuilds the outboundTag <select>: built-ins first, then every saved node
-// (grouped by category) by remark. If the rule's current target is a node that
-// has since been deleted/renamed it stays selectable and is flagged, so
-// editing the rule never silently rewrites it to "proxy".
-function _populateRuleOutboundSelect(selected) {
-    const sel = document.getElementById('rule-outbound');
-    if (!sel) return;
-    sel.innerHTML = '';
+// Keep a legacy selection name-only until the user explicitly picks a node.
+let _ruleOutbound = null;
 
-    const addOpt = (parent, value, text) => {
-        const o = document.createElement('option');
-        o.value = value;
-        o.textContent = text;
-        parent.appendChild(o);
-    };
-
-    addOpt(sel, 'proxy', t('opt_outbound_proxy'));
-    addOpt(sel, 'direct', t('opt_outbound_direct'));
-    addOpt(sel, 'block', t('opt_outbound_block'));
-
-    const seen = new Set(ROUTING_BUILTIN_TAGS_UI);
-    Object.keys(profiles).forEach(category => {
-        const nodes = (profiles[category]?.nodes || []).filter(n => {
-            const r = _nodeRemark(n);
-            if (!r || seen.has(r)) return false; // built-ins win; first remark wins
-            seen.add(r);
-            return true;
-        });
-        if (!nodes.length) return;
-        const group = document.createElement('optgroup');
-        group.label = category;
-        nodes.forEach(n => addOpt(group, _nodeRemark(n), _nodeRemark(n)));
-        sel.appendChild(group);
-    });
-
+function _populateRuleOutboundSelect(rule = {}) {
+    const picker = document.getElementById('rule-outbound');
+    const summary = picker.querySelector('summary');
+    const list = picker.querySelector('.outbound-options');
+    picker.open = false;
+    list.replaceChildren();
+    _ruleOutbound = _ruleOutboundFields(rule);
+    const selected = _ruleOutbound.outboundTag;
+    const type = _ruleOutboundType(_ruleOutbound);
     const groups = _allPolicyGroups();
-    if (groups.length) {
-        const og = document.createElement('optgroup');
-        og.label = t('opt_outbound_group_label');
-        groups.forEach(g => addOpt(og, POLICY_GROUP_PREFIX + g.id, g.name));
-        sel.appendChild(og);
+    const group = type === 'group' && groups.find(g => POLICY_GROUP_PREFIX + g.id === selected);
+    const target = type === 'node' && _resolveRouteNode(_ruleOutbound);
+    summary.textContent = type === 'group' ? t('opt_outbound_group_missing')
+        : t('opt_outbound_node_missing', { name: selected });
+
+    function addOption(parent, label, value, active, prefix = '') {
+        if (active) summary.textContent = prefix + label;
+        const btn = _mkButton(label, 'btn-menu-trigger', () => {
+            _ruleOutbound = value;
+            summary.textContent = prefix + label;
+            list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+            btn.setAttribute('aria-pressed', 'true');
+            picker.open = false;
+            summary.focus();
+        });
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(!!active));
+        parent.appendChild(btn);
     }
 
-    if (selected && selected.indexOf(POLICY_GROUP_PREFIX) === 0) {
-        if (!groups.some(g => POLICY_GROUP_PREFIX + g.id === selected)) {
-            addOpt(sel, selected, t('opt_outbound_group_missing'));
-        }
-    } else if (selected && !seen.has(selected)) {
-        addOpt(sel, selected, t('opt_outbound_node_missing', { name: selected }));
+    function addGroup(label, expanded, fill) {
+        const section = document.createElement('details');
+        const header = document.createElement('summary');
+        header.textContent = label;
+        section.appendChild(header);
+        section.ontoggle = () => {
+            if (section.open && section.childElementCount === 1) fill(section);
+        };
+        section.open = expanded;
+        if (expanded) fill(section);
+        list.appendChild(section);
     }
-    sel.value = selected || 'proxy';
+
+    const builtin = type === 'builtin' && selected;
+    addOption(list, t('opt_outbound_proxy'), { outboundTag: 'proxy' }, builtin === 'proxy');
+    addOption(list, t('opt_outbound_direct'), { outboundTag: 'direct' }, builtin === 'direct');
+    addOption(list, t('opt_outbound_block'), { outboundTag: 'block' }, builtin === 'block');
+    for (const [name, cat] of Object.entries(profiles)) {
+        const count = cat?.nodes?.filter(n => !_isGroupNode(n)).length;
+        if (!count) continue;
+        addGroup(`${name} (${count})`, name === target?.category, section => {
+            for (const [n, label] of _routeNodeLabels(name)) {
+                addOption(section, label, { outboundTag: _nodeRemark(n), subscriptionId: cat.id, nodeId: n.id },
+                    n === target?.node, `[${name}] `);
+            }
+        });
+    }
+    if (groups.length) addGroup(t('opt_outbound_group_label'), !!group, section => {
+        groups.forEach(g => addOption(section, g.name, { outboundTag: POLICY_GROUP_PREFIX + g.id }, g === group));
+    });
+    picker.ontoggle = () => {
+        if (!picker.open) return;
+        picker.scrollIntoView({ block: 'nearest' });
+        list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
+    };
 }
 
 function openAddRoutingRuleModal() {
@@ -5817,7 +6006,7 @@ function openAddRoutingRuleModal() {
     document.getElementById('rule-process').value = '';
     document.getElementById('rule-protocol').value = '';
     document.getElementById('rule-network').value = '';
-    _populateRuleOutboundSelect('proxy');
+    _populateRuleOutboundSelect();
     document.getElementById('routing-rule-modal').style.display = 'block';
 }
 
@@ -5837,7 +6026,7 @@ function editRoutingRule(index) {
     document.getElementById('rule-process').value = rule.process || '';
     document.getElementById('rule-protocol').value = rule.protocol || '';
     document.getElementById('rule-network').value = rule.network || '';
-    _populateRuleOutboundSelect(rule.outboundTag || 'proxy');
+    _populateRuleOutboundSelect(rule);
     document.getElementById('routing-rule-modal').style.display = 'block';
 }
 
@@ -5876,7 +6065,7 @@ function saveRoutingRule() {
         process,
         protocol,
         network: document.getElementById('rule-network').value,
-        outboundTag: document.getElementById('rule-outbound').value,
+        ..._ruleOutbound,
         enabled: currentEditingRuleIndex !== null ? (advSettings.routingRules[currentEditingRuleIndex].enabled !== false) : true
     };
 
@@ -6235,7 +6424,7 @@ function importRoutingRulesFromJson() {
         process: _normalizeProcessInput(_rtToCsv(raw.process)).tokens.join(','),
         protocol: _rtToCsv(raw.protocol),
         network: raw.network || '',
-        outboundTag: String(raw.outboundTag || 'proxy'),
+        ..._ruleOutboundFields(raw),
         enabled: raw.enabled !== false
     }));
 
@@ -6272,8 +6461,7 @@ function exportRoutingRulesToClipboard() {
         if (protocol.length) obj.protocol = protocol;
         if (rule.network && String(rule.network).trim()) obj.network = rule.network.trim();
 
-        obj.outboundTag = rule.outboundTag || 'proxy';
-        return obj;
+        return Object.assign(obj, _ruleOutboundFields(rule));
     });
 
     const jsonStr = JSON.stringify(exportArr);
@@ -8955,7 +9143,8 @@ const POLICY_GROUP_TYPE_KEYS = {
     random: 'pg_type_random',
     roundRobin: 'pg_type_roundRobin',
     leastPing: 'pg_type_leastPing',
-    leastLoad: 'pg_type_leastLoad'
+    leastLoad: 'pg_type_leastLoad',
+    failover: 'pg_type_failover'
 };
 let currentEditingGroupId = null;
 
@@ -9036,8 +9225,7 @@ function _enabledGroupRuleIds() {
     const ids = new Set();
     (advSettings.routingRules || []).forEach(r => {
         if (!r || r.enabled === false) return;
-        const tag = r.outboundTag || '';
-        if (tag.indexOf(POLICY_GROUP_PREFIX) === 0) ids.add(tag.slice(POLICY_GROUP_PREFIX.length));
+        if (_ruleOutboundType(r) === 'group') ids.add(r.outboundTag.slice(POLICY_GROUP_PREFIX.length));
     });
     return ids;
 }
@@ -9213,7 +9401,7 @@ function _hashNodeId(node, takenIds) {
 
 // One-time conversion of old random ids. Updates the pinned node (activeConfig) as well.
 function _migrateNodeIds() {
-    let changed = false, activeChanged = false;
+    let changed = _ensureSubscriptionIds(), activeChanged = false;
     Object.keys(profiles).forEach(cat => {
         const nodes = profiles[cat]?.nodes || [];
         const taken = new Set(nodes.filter(n => HASH_ID_RE.test(n.id)).map(n => n.id));
@@ -9258,7 +9446,7 @@ function importPendingSublist() {
     const f = shQuote(PENDING_FILE), w = shQuote(PENDING_FILE + '.processing');
     execShell(`[ -f ${f} ] && mv -f ${f} ${w} && cat ${w}`, (out, _err, errno) => {
         if (errno !== 0 || !out) return;
-        let updated = [];
+        let updated = [], routesChanged = false;
         try {
             const perCat = {};
             out.split('\n').forEach(line => {
@@ -9271,11 +9459,14 @@ function importPendingSublist() {
             });
             Object.keys(perCat).forEach(cat => {
                 if (!profiles[cat] || !profiles[cat].url) return;          // category was deleted meanwhile
+                const previous = profiles[cat].nodes;
                 const ok = parseAndAppendNodes(cat, perCat[cat], null, true, true);
+                if (ok && _syncRouteNodes(profiles[cat], previous).changed) routesChanged = true;
                 if (ok) updated.push(cat);
             });
             if (updated.length) {
                 saveProfiles();
+                if (routesChanged) writeFileB64(SETTINGS_FILE, utoa(JSON.stringify(advSettings)));
                 renderProfiles();
                 _refreshIfPolicyGroupsUsed();
                 showToast(t('toast_sublist_updated', { cats: updated.join(', ') }), 'success');
