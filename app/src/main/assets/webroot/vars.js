@@ -188,6 +188,7 @@ let advSettings = {
     fragment_packets: "tlshello",
     fragment_length: "50-100",
     fragment_interval: "10-20",
+    fragment_maxsplit: "",
     tcpFastOpen: false,
     mtu: 1350,
     // Traffic Settings > "Expose SOCKS5 port to LAN". When on, Xray gets one
@@ -228,6 +229,9 @@ let advSettings = {
     // Professional mode: when true, config.json is taken verbatim from
     // CONFIG_JSON instead of being generated from the selected node.
     proMode: false,
+    // Built-in DNS server set: "global" | "chinese" | "russian" | "custom" (DNS_PRESETS in helper.js).
+    // The four DNS lists below are only used with "custom".
+    dnsPreset: "chinese",
     // Comma-separated list; defaults to every LEGACY_DNS entry (helper.js).
     foreignDns: DEFAULT_FOREIGN_DNS,
     directDns: "quic+local://223.5.5.5",
@@ -409,11 +413,11 @@ const TRAFFIC_SETTING_KEYS = [
     "loglevel", "sniffing", "routeOnly", "queryStrategy",
     "dnsViaProxy", "hijackDns",
     "mux", "mux_connections",
-    "fragment", "fragment_packets", "fragment_length", "fragment_interval",
+    "fragment", "fragment_packets", "fragment_length", "fragment_interval", "fragment_maxsplit",
     "tcpFastOpen",
     "mtu",
     "exposeSocks", "exposeSocksPort", "exposeSocksAuth", "exposeSocksUser", "exposeSocksPass",
-    "localDns", "fakeDnsLocal", "foreignDns", "directDns", "directDnsDomains",
+    "localDns", "fakeDnsLocal", "dnsPreset", "foreignDns", "directDns", "directDnsDomains",
     "dnsDisableCache", "dnsServeStale", "dnsServeExpiredTTL",
     "dnsDisableFallback", "dnsDisableFallbackIfMatch",
     "dnsParallelQuery", "dnsUseSystemHosts"
@@ -423,7 +427,7 @@ const TRAFFIC_SETTING_KEYS = [
 // saved values stay untouched for when the switch is turned on again.
 const DNS_SETTING_KEYS = [
     "localDns", "dnsViaProxy", "hijackDns", "fakeDnsLocal",
-    "foreignDns", "directDns", "directDnsDomains",
+    "dnsPreset", "foreignDns", "directDns", "directDnsDomains",
     "dnsOutboundDomain", "dnsSystemResolveOutbound",
     "dnsDisableCache", "dnsServeStale", "dnsServeExpiredTTL",
     "dnsDisableFallback", "dnsDisableFallbackIfMatch",

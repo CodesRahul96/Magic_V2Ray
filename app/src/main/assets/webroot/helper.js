@@ -363,6 +363,44 @@ const DEFAULT_FOREIGN_DNS = LEGACY_DNS.join(", ");
 // DNS servers modal). Same pair the domestic server was hardcoded to before.
 const DEFAULT_DIRECT_DNS_DOMAINS = "geosite:cn, geosite:private";
 
+// Built-in DNS server sets (settings.dnsPreset). A set replaces the four DNS lists only while the config is
+// generated: the user's own lists stay saved and are used again with "custom" (or any unknown value).
+const DNS_PRESETS = Object.freeze({
+    global: Object.freeze({
+        directDns: "",
+        directDnsDomains: "",
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
+    }),
+    chinese: Object.freeze({
+        directDns: "quic+local://223.5.5.5",
+        directDnsDomains: DEFAULT_DIRECT_DNS_DOMAINS,
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
+    }),
+    russian: Object.freeze({
+        // Yandex DNS (basic). Sent "direct" by _buildDnsUpstreamRoutingRules().
+        directDns: "https://common.dot.dns.yandex.net/dns-query",
+        directDnsDomains: "geosite:category-ru, geosite:private",
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
+    })
+});
+
+// The settings with the selected set's lists filled in, as a copy.
+function applyDnsPreset(settings) {
+    const preset = settings && Object.prototype.hasOwnProperty.call(DNS_PRESETS, settings.dnsPreset)
+        ? DNS_PRESETS[settings.dnsPreset] : null;
+    return preset ? Object.assign({}, settings, preset) : settings;
+}
+
+// Direct DNS domain lists whose answers must also be in the matching geoip.
+const DNS_DOMAIN_EXPECT_IPS = Object.freeze({
+    "geosite:cn": "geoip:cn",
+    "geosite:category-ru": "geoip:ru",
+    "geosite:private": "geoip:private"
+});
+
 // Splits a comma-separated DNS list (as typed in a text field) into a clean
 // array: trims each entry and drops empty ones.
 function splitDnsList(str) {
@@ -1112,11 +1150,12 @@ function _mergeFinalMask(streamSettings, userMask) {
 }
 
 // SNI spoofing (tlsSettings / realitySettings): spoof, spoofMethod, spoofCount,
-// spoofTTL. spoofTTL only exists for the "low-ttl" method (xray-core rejects it
-// for the others), and is left out when empty so the core default (3) applies.
+// spoofTTL. spoofTTL only exists for "low-ttl" and "decoy222" (xray-core rejects
+// it for the others), and is left out when empty so the core default applies
+// (low-ttl: 3, decoy222: measured automatically).
 // Returns {} when no spoof domain is set, so nothing is emitted.
 function _spoofTtlValue(method, ttl) {
-    if (method !== "low-ttl") return 0;
+    if (method !== "low-ttl" && method !== "decoy222") return 0;
     const n = parseInt(ttl, 10);
     return n >= 1 && n <= 255 ? n : 0;
 }
@@ -1140,6 +1179,40 @@ function _copySpoofToQuery(q, settings) {
     if (settings.spoofCount) q.spoofCount = String(settings.spoofCount);
     const t = _spoofTtlValue(settings.spoofMethod, settings.spoofTTL);
     if (t) q.spoofTTL = String(t);
+}
+
+// "50-100, 10" -> ["50-100", "10"]; entries that are not a number or a range are dropped.
+function _fragmentRanges(value, fallback) {
+    const list = String(value || "").split(",").map(v => v.trim()).filter(v => /^\d+(-\d+)?$/.test(v));
+    return list.length ? list : [fallback];
+}
+
+// The global Fragment setting as a finalmask TCP layer (xray-core no longer reads
+// sockopt.fragment). Appended last, so it is the outermost layer, next to the wire.
+function _addFragmentMask(streamSettings, settings) {
+    const tcp = (streamSettings.finalmask && streamSettings.finalmask.tcp) || [];
+    // the node's own fragment mask wins
+    if (tcp.some(m => m && m.type === "fragment")) return;
+    // decoy222 writes on the bare TCP connection itself; the other spoof methods
+    // send their fake apart from it, so only the real data gets fragmented
+    const sec = streamSettings.tlsSettings || streamSettings.realitySettings || {};
+    if (sec.spoof && sec.spoofMethod === "decoy222") return;
+
+    const lengths = _fragmentRanges(settings.fragment_length, "50-100");
+    // xray-core refuses to start when the last length can be 0
+    if (parseInt(lengths[lengths.length - 1], 10) === 0) lengths.push("50-100");
+    const maxSplit = String(settings.fragment_maxsplit || "").trim();
+    _mergeFinalMask(streamSettings, {
+        tcp: [{
+            type: "fragment",
+            settings: {
+                packets: settings.fragment_packets || "tlshello",
+                lengths,
+                delays: _fragmentRanges(settings.fragment_interval, "10-20"),
+                ...(/^\d+(-\d+)?$/.test(maxSplit) ? { maxSplit } : {})
+            }
+        }]
+    });
 }
 
 // dns.queryStrategy. Honors the explicit value; settings saved by older
@@ -1356,6 +1429,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         fragment_packets: "tlshello",
         fragment_length: "50-100",
         fragment_interval: "10-20",
+        fragment_maxsplit: "",
         tcpFastOpen: false,
         mtu: 1350,
         dnsViaProxy: true,
@@ -2119,11 +2193,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     }
 
     if (settings.fragment && !isDirectOnly) {
-        outbound.streamSettings.sockopt.fragment = {
-            packets: settings.fragment_packets || "tlshello",
-            length: settings.fragment_length || "50-100",
-            interval: settings.fragment_interval || "10-20"
-        };
+        _addFragmentMask(outbound.streamSettings, settings);
     }
 
     // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy outbound (not on `direct`)
@@ -2195,14 +2265,13 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         // 2. Direct DNS — resolves the "domains using direct DNS" list and is
         // routed direct. With an empty domain list there is nothing for it to
         // answer, so it is left out. expectIPs (reject answers outside the
-        // matching geoip) only applies while the list is made of geosite:cn /
-        // geosite:private alone; custom domains may legitimately resolve anywhere.
+        // matching geoip) only applies while every entry is in DNS_DOMAIN_EXPECT_IPS;
+        // custom domains may legitimately resolve anywhere.
         const directDnsList = splitDnsList(settings.directDns);
         const directDomains = splitDnsList(settings.directDnsDomains);
         if (directDnsList.length && directDomains.length) {
-            const geoOnly = directDomains.every(d => d === "geosite:cn" || d === "geosite:private");
-            const expectIPs = geoOnly
-                ? directDomains.map(d => d === "geosite:cn" ? "geoip:cn" : "geoip:private")
+            const expectIPs = directDomains.every(d => DNS_DOMAIN_EXPECT_IPS[d])
+                ? directDomains.map(d => DNS_DOMAIN_EXPECT_IPS[d])
                 : null;
             directDnsList.forEach(addr => dnsServers.push({
                 address: addr,

@@ -81,6 +81,8 @@ int  tproxy_apply(int port, const tp_policy *p);
 void tproxy_clear(void);
 void tproxy_webui_sync(int port);
 void tproxy_root_direct(bool on);
+void tproxy_fake_icmp_attach(void);
+void fake_icmp_hs_iface(const char *ifn, bool ipv6, bool add);   /* routing.c */
 
 /* routing.c */
 int  apply_routing_rules(void);
@@ -149,4 +151,8 @@ int  control_submit(const char *cmd);  /* write a command into the FIFO */
 /* service_main.c */
 void service_shutdown(void);           /* `stop_svc`: tear everything down; the caller then exits */
 int  service_stop_request(void);       /* `service --stop`: ask the running service to stop */
+/* routing.c - the upstream's own subnets are always bypassed */
+#define UPSTREAM_CHAIN "XRAY_UPSTREAM"
+void upstream_bypass_sync(const char *ifn);
+
 #endif

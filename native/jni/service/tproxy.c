@@ -99,6 +99,7 @@ static bool g_tp_have6;
 static bool g_tp_ipv6;
 static bool g_tp_tether;
 static bool g_tp_root_direct;
+static bool g_tp_icmp;               /* fake ICMP chains exist: keep their hotspot rules in step */
 static int  g_tp_port;
 static int  g_tp_web_port;
 static char g_tp_bypass[8][IF_NAMESIZE];
@@ -587,6 +588,7 @@ static void build_tproxy_mangle(ipt_tx *t, bool v6, int port, const tp_policy *p
                                                  .target = MVT_TPROXY, .tproxy_ip = on_ip, .tproxy_port = (uint16_t)port,
                                                  .set_mark = PROXY_MARK, .set_mask = PROXY_MARK)));
         if (!v6 || p->ipv6) {
+            NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, TP_HS_CHAIN, &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
             for (int i = 0; i < ns; i++) {
                 if (v6 && !strcmp(skip[i], "::ffff:0:0/96")) continue;
                 NOP(ipt_append(t, TP_HS_CHAIN, &SPEC(.dst = skip[i], .target = MVT_RETURN)));
@@ -655,6 +657,7 @@ static void build_tproxy_mangle(ipt_tx *t, bool v6, int port, const tp_policy *p
     }
     /* 7. General TCP/UDP marking (for IPv6, only when enableIPv6 is on; otherwise filter/OUTPUT rejects non-DNS IPv6). */
     if (!v6 || p->ipv6) {
+        NOP(ipt_new_chain(t, UPSTREAM_CHAIN)); NOP(ipt_append(t, TP_OUT_CHAIN, &SPEC(.target = MVT_JUMP, .jump_chain = UPSTREAM_CHAIN)));
         for (int i = 0; i < ns; i++) {
             if (v6 && !strcmp(skip[i], "::ffff:0:0/96")) continue;
             NOP(ipt_append(t, TP_OUT_CHAIN, &SPEC(.dst = skip[i], .target = MVT_RETURN)));
@@ -766,6 +769,10 @@ static void refresh_dynamic_locked(void)
         }
     }
     if (g_tp_tether && rt_changed) tp_reply_sync(&cur);
+    if (hs_changed && g_tp_icmp) {
+        for (int i = 0; i < g_dyn.nhs; i++) fake_icmp_hs_iface(g_dyn.hs[i], g_tp_ipv6, false);
+        for (int i = 0; i < cur.nhs; i++) fake_icmp_hs_iface(cur.hs[i], g_tp_ipv6, true);
+    }
     if (hs_changed && g_tp_tether) log_msg("tproxy: hotspot interfaces attached: %d", cur.nhs);
     g_dyn = cur;
 }
@@ -922,6 +929,16 @@ int tproxy_apply(int port, const tp_policy *p)
     return 0;
 }
 
+void tproxy_fake_icmp_attach(void)
+{
+    pthread_mutex_lock(&g_tp_mu);
+    if (g_tp_active && g_tp_tether) {
+        g_tp_icmp = true;
+        for (int i = 0; i < g_dyn.nhs; i++) fake_icmp_hs_iface(g_dyn.hs[i], g_tp_ipv6, true);
+    }
+    pthread_mutex_unlock(&g_tp_mu);
+}
+
 void tproxy_webui_sync(int port)
 {
     pthread_mutex_lock(&g_tp_mu);
@@ -968,6 +985,7 @@ void tproxy_clear(void)
     g_tp_active = false;
     g_tp_have6 = false;
     g_tp_root_direct = false;
+    g_tp_icmp = false;
     g_tp_web_port = 0;
     memset(&g_dyn, 0, sizeof g_dyn);
 

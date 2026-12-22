@@ -969,20 +969,22 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
-// Spoof SNI toggle of the node editor: the fields only show while it is on. It needs the root engine (raw
-// packets), so in non-root mode it is greyed out and cannot be switched on.
+// Spoof SNI toggle of the node editor: the fields only show while it is on. Every method except
+// decoy222 needs the root engine (raw packets), so non-root mode offers decoy222 only.
 function updateSpoofUi() {
     const on = !!document.getElementById('edit-spoof-enabled')?.checked;
     const box = document.getElementById('spoof-fields');
     if (box) box.style.display = on ? '' : 'none';
-}
-function lockSpoofToggleForNonRoot() {
-    const cb = document.getElementById('edit-spoof-enabled');
-    const row = cb ? cb.closest('.setting-item-row') : null;
-    if (!cb || !row) return;
-    cb.disabled = !!MV_NONROOT;
-    row.classList.toggle('root-only-disabled', !!MV_NONROOT);
-    row.title = MV_NONROOT ? t('hint_root_only') : '';
+    const method = document.getElementById('edit-spoof-method');
+    if (!method) return;
+    for (const o of method.options) o.disabled = !!MV_NONROOT && o.value !== 'decoy222';
+    if (MV_NONROOT && on) method.value = 'decoy222';
+    // decoy222 ignores spoofCount, and measures the TTL itself when it is empty
+    const decoy = method.value === 'decoy222';
+    const count = document.getElementById('edit-spoof-count');
+    if (count) count.disabled = decoy;
+    const ttl = document.getElementById('edit-spoof-ttl');
+    if (ttl) ttl.placeholder = 'auto';
 }
 
 // Run mode (root / non-root). The mode box only exists in the APK host. In non-root mode the
@@ -2136,10 +2138,10 @@ function _resolveRouteTargets() {
 
 // "DNS Configuration" off: its settings are ignored and the defaults apply (the saved values are kept).
 function dnsSettingsFor(settings) {
-    return settings && settings.localDns ? settings : Object.assign({}, settings, DNS_SETTINGS_DEFAULTS);
+    return applyDnsPreset(settings && settings.localDns ? settings : Object.assign({}, settings, DNS_SETTINGS_DEFAULTS));
 }
 function dnsSetting(key) {
-    return advSettings.localDns ? advSettings[key] : DNS_SETTINGS_DEFAULTS[key];
+    return dnsSettingsFor(advSettings)[key];
 }
 
 function _resolveXrayConfig(rawUri) {
@@ -3104,7 +3106,7 @@ function serializeNodeDetailsToUri(d, protocol) {
                 params.set('spoof', d.spoof);
                 params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
                 params.set('spoofCount', d.spoofCount || '1');
-                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+                if ((d.spoofMethod === 'low-ttl' || d.spoofMethod === 'decoy222') && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
             }
         }
         if (d.security === 'tls') {
@@ -3330,7 +3332,7 @@ function serializeNodeDetailsToUri(d, protocol) {
                 params.set('spoof', d.spoof);
                 params.set('spoofMethod', d.spoofMethod || 'wrong-sequence');
                 params.set('spoofCount', d.spoofCount || '1');
-                if (d.spoofMethod === 'low-ttl' && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
+                if ((d.spoofMethod === 'low-ttl' || d.spoofMethod === 'decoy222') && parseInt(d.spoofTTL, 10) > 0) params.set('spoofTTL', String(parseInt(d.spoofTTL, 10)));
             }
         }
         if (d.security === 'tls') {
@@ -3625,12 +3627,11 @@ function _populateEditModal(node, isNew = false) {
     document.getElementById('edit-sni').value = d.sni;
     document.getElementById('edit-fingerprint').value = d.fingerprint;
     document.getElementById('edit-spoof').value = d.spoof || '';
-    document.getElementById('edit-spoof-enabled').checked = !MV_NONROOT && !!d.spoof;
-    lockSpoofToggleForNonRoot();
-    updateSpoofUi();
     document.getElementById('edit-spoof-method').value = d.spoofMethod || 'wrong-sequence';
+    document.getElementById('edit-spoof-enabled').checked = !!d.spoof && (!MV_NONROOT || d.spoofMethod === 'decoy222');
     document.getElementById('edit-spoof-count').value = d.spoofCount || '1';
     document.getElementById('edit-spoof-ttl').value = d.spoofTTL || '';
+    updateSpoofUi();
     _setAlpnSelect('edit-alpn', d.alpn);
     document.getElementById('edit-allowinsecure').checked = !!d.allowInsecure;
     document.getElementById('edit-pcs').value = d.pcs || '';
@@ -3851,7 +3852,9 @@ function _collectEditFormData() {
         sni: document.getElementById('edit-sni').value.trim(),
         fingerprint: document.getElementById('edit-fingerprint').value,
         // non-root: the toggle is locked off and its fields hidden, so keep whatever the node already had
-        spoof: (MV_NONROOT || document.getElementById('edit-spoof-enabled').checked) ? document.getElementById('edit-spoof').value.trim() : '',
+        // non-root shows a root-only method as off: keep its saved values
+        spoof: (document.getElementById('edit-spoof-enabled').checked
+            || (MV_NONROOT && document.getElementById('edit-spoof-method').value !== 'decoy222')) ? document.getElementById('edit-spoof').value.trim() : '',
         spoofMethod: document.getElementById('edit-spoof-method').value,
         spoofCount: document.getElementById('edit-spoof-count').value.trim() || "1",
         spoofTTL: document.getElementById('edit-spoof-ttl').value.trim(),
@@ -4990,6 +4993,23 @@ function migrateDnsSettings() {
     if (typeof advSettings.dnsOutboundDomain !== 'string' || !advSettings.dnsOutboundDomain.trim()) {
         advSettings.dnsOutboundDomain = LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS;
     }
+    // Saved before the built-in sets existed: untouched lists are the Chinese set, anything else is Custom.
+    if (typeof advSettings.dnsPreset !== 'string') {
+        const chinese = DNS_PRESETS.chinese;
+        const sameLists = ['directDns', 'directDnsDomains', 'foreignDns']
+            .every(k => advSettings[k] === chinese[k]);
+        const sameOutbound = advSettings.dnsOutboundDomain === chinese.dnsOutboundDomain
+            || (advSettings.dnsSystemResolveOutbound !== false
+                && advSettings.dnsOutboundDomain === LOCAL_DNS_HOST + ", " + DEFAULT_FOREIGN_DNS);
+        advSettings.dnsPreset = sameLists && sameOutbound ? 'chinese' : 'custom';
+    }
+}
+
+// Follows the (not yet saved) selector: Configure is for Custom only.
+function syncDnsPreset() {
+    const custom = document.getElementById('set-dns-preset').value === 'custom';
+    document.getElementById('btn-dns-configure').style.display = custom ? '' : 'none';
+    updateDnsSummary();
 }
 
 const DNS_LIST_DEFS = [
@@ -5019,11 +5039,13 @@ function parseDnsEntries(str) {
 function updateDnsSummary() {
     const el = document.getElementById('dns-servers-summary');
     if (!el) return;
+    const select = document.getElementById('set-dns-preset');
+    const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
     el.textContent = t('dns_summary', {
-        direct: parseDnsEntries(advSettings.directDns).length,
-        domains: parseDnsEntries(advSettings.directDnsDomains).length,
-        proxy: parseDnsEntries(advSettings.foreignDns).length,
-        outbound: parseDnsEntries(advSettings.dnsOutboundDomain).length
+        direct: parseDnsEntries(s.directDns).length,
+        domains: parseDnsEntries(s.directDnsDomains).length,
+        proxy: parseDnsEntries(s.foreignDns).length,
+        outbound: parseDnsEntries(s.dnsOutboundDomain).length
     });
 }
 
@@ -5262,7 +5284,9 @@ function bindSettingsToFormView() {
     // DNS group
     document.getElementById('set-localdns').checked = advSettings.localDns || false;
     document.getElementById('set-fakedns-local').checked = advSettings.fakeDnsLocal || false;
-    updateDnsSummary();
+    document.getElementById('set-dns-preset').value =
+        Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset) ? advSettings.dnsPreset : 'custom';
+    syncDnsPreset();
     updateDnsGroupVisibility();
     
     document.getElementById('set-mux').checked = advSettings.mux;
@@ -5273,6 +5297,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-fragment-packets').value = advSettings.fragment_packets || "tlshello";
     document.getElementById('set-fragment-length').value = advSettings.fragment_length || "50-100";
     document.getElementById('set-fragment-interval').value = advSettings.fragment_interval || "10-20";
+    document.getElementById('set-fragment-maxsplit').value = advSettings.fragment_maxsplit || "";
     toggleSubSettingField('set-fragment', 'fragment-sub-fields');
     document.getElementById('set-tcpfastopen').checked = !!advSettings.tcpFastOpen;
 
@@ -5336,6 +5361,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     // DNS group
     advSettings.localDns = document.getElementById('set-localdns').checked;
     advSettings.fakeDnsLocal = document.getElementById('set-fakedns-local').checked;
+    advSettings.dnsPreset = document.getElementById('set-dns-preset').value;
     delete advSettings.vpnDns; // removed setting: drop leftovers from older saved configs
     // The three DNS lists are edited in the DNS servers modal (saveDnsModal)
     // and already live on advSettings.
@@ -5347,6 +5373,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     advSettings.fragment_packets = document.getElementById('set-fragment-packets').value;
     advSettings.fragment_length = document.getElementById('set-fragment-length').value || "50-100";
     advSettings.fragment_interval = document.getElementById('set-fragment-interval').value || "10-20";
+    advSettings.fragment_maxsplit = document.getElementById('set-fragment-maxsplit').value.trim();
     advSettings.tcpFastOpen = document.getElementById('set-tcpfastopen').checked;
 
     { const m = parseInt(document.getElementById('set-mtu').value, 10); advSettings.mtu = (m >= 1280 && m <= 9000) ? m : 1350; }
