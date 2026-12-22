@@ -6052,5 +6052,10 @@ const i18n = {
         pg_type_failover: "फ़ेलओवर (नोड क्रम)",
         toast_route_node_invalid: "नोड अनुपलब्ध है। कृपया कोई अन्य नोड चुनें।",
         toast_route_node_updated: "रूटिंग नोड अपडेट किया गया।",
+        dns_preset_global: "वैश्विक",
+        dns_preset_chinese: "चीनी",
+        dns_preset_russian: "रूसी",
+        dns_preset_custom: "कस्टम",
+        lbl_frag_maxsplit: "अधिकतम विभाजन (खाली = असीमित)",
     }
 };
