@@ -28,6 +28,7 @@ function applyI18n() {
     // "auto" stays selected while no language has been chosen explicitly.
     if (select) select.value = advSettings.lang ? currentLang : 'auto';
     document.documentElement.lang = ({ 'zh': 'zh-CN', 'zh-tw': 'zh-TW' })[currentLang] || currentLang;
+    document.documentElement.dir = currentLang === 'fa' ? 'rtl' : 'ltr';
 }
 
 // Maps the system / WebView locale list (navigator.languages, most preferred
@@ -273,9 +274,10 @@ function _ensureSubscriptionIds() {
     return changed;
 }
 
-function saveProfiles() {
+// `callback` (optional) runs once the file is written; the write is asynchronous.
+function saveProfiles(callback) {
     _ensureSubscriptionIds();
-    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)));
+    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)), callback);
     syncAutocheckList();
     syncProviderNodesToNative();
 }
@@ -301,11 +303,11 @@ function syncProviderNodesToNative() {
     } catch (e) { /* best effort */ }
 }
 
-function saveActiveConfig() {
+function saveActiveConfig(callback) {
     if (activeConfig) {
-        writeFileB64(ACTIVE_FILE, activeConfig);
+        writeFileB64(ACTIVE_FILE, activeConfig, callback);
     } else {
-        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, () => {});
+        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, callback || (() => {}));
     }
 }
 
@@ -957,6 +959,7 @@ document.addEventListener('DOMContentLoaded', () => {
         _migrateNodeIds();
         renderProfiles();
         syncAutocheckList();
+        sioAfterReload();
         importPendingSublist();
         checkDeepLink();
         checkProviderSync();
@@ -969,6 +972,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
+// Turning Spoof SNI on suggests the server's own domain as the spoof domain. A value the user
+// already has is kept, and an IP address is never suggested (it is not a valid SNI).
+function onSpoofToggle() {
+    const spoof = document.getElementById('edit-spoof');
+    if (document.getElementById('edit-spoof-enabled').checked && !spoof.value.trim()) {
+        const address = document.getElementById('edit-address').value.trim();
+        if (address.includes('.') && !isIpAddr(address.replace(/^\[|\]$/g, ''))) spoof.value = address;
+    }
+    updateSpoofUi();
+}
+
 // Spoof SNI toggle of the node editor: the fields only show while it is on. Every method except
 // decoy222 needs the root engine (raw packets), so non-root mode offers decoy222 only.
 function updateSpoofUi() {
@@ -1283,6 +1297,27 @@ function _fetchGeoRace() {
     });
 }
 
+// Real ping of the server through the running proxy. ksu.latencyProbe (LatencyProbe.java) sends a warm-up
+// request and times only the second one on the same connection, like "Check HTTP", so the handshakes are not
+// counted. Without that bridge call (remote WebUI, older APK) it falls back to a fresh request, which counts them.
+// Independent of the IP lookup, so it shows even if that fails.
+async function _testServerResponse() {
+    const el = document.getElementById('pinfo-server');
+    if (!el) return;
+    el.className = '';
+    el.textContent = t('pinfo_server_checking');
+    let ms;
+    if (window.ksu && typeof ksu.latencyProbe === 'function') {
+        // drop a connection left from an earlier node, so this measures the current one
+        if (typeof ksu.latencyProbeReset === 'function') ksu.latencyProbeReset();
+        ms = await _latencyProbeKeepAlive();
+    } else {
+        ms = await _latencyProbeFresh();
+    }
+    el.className = ms === null ? 'error' : 'ok';
+    el.textContent = ms === null ? t('pinfo_server_failed') : Math.round(ms) + ' ms';
+}
+
 async function refreshProxyInfo() {
     if (_pinfoBusy) return;
     _pinfoBusy = true;
@@ -1291,6 +1326,7 @@ async function refreshProxyInfo() {
     if (btn) btn.disabled = true;
     if (panel) panel.classList.add('loading');
     _pinfoState(t('pinfo_checking'), 'busy');
+    const serverTest = _testServerResponse();
     try {
         // api.ip.sb and ipwho.is are queried in parallel; the first reply that is
         // valid AND complete wins. An incomplete reply is only used when the
@@ -1319,6 +1355,7 @@ async function refreshProxyInfo() {
         _pinfoSet('lon', d.longitude);
         _pinfoState(ms !== null ? t('pinfo_check_ok', { ms }) : '', ms !== null ? 'ok' : '');
     } finally {
+        await serverTest;   // "Check again" stays disabled until both are done
         _pinfoBusy = false;
         if (btn) btn.disabled = false;
         if (panel) panel.classList.remove('loading');
@@ -1690,6 +1727,8 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
     }
 
     const previous = isReload && !silent ? profiles[category]?.nodes : null;
+    // The order before this reload, for a category the user sorted by hand.
+    const customOrder = isReload && profiles[category]?.customOrder ? profiles[category].nodes : null;
     // Flags already looked up survive a reload: node ids are stable hashes.
     const _oldFlags = new Map();
     if (isReload && profiles[category]) {
@@ -1730,6 +1769,8 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         }
     });
 
+    if (customOrder) profiles[category].nodes = _keepNodeOrder(customOrder, profiles[category].nodes);
+
     if (isReload) {
         if (!silent) showToast(t('toast_reload_success', { count: profiles[category].nodes.length, cat: category }), "success");
         if (activeConfig && activeConfig.startsWith(category + ':')) {
@@ -1759,6 +1800,32 @@ function parseAndAppendNodes(category, xrayConfigs, url = null, isReload = false
         autoFetchFlags(category);
     }
     return true;
+}
+
+// Sorts the freshly imported `nodes` of a subscription back into the order of `previous` (the list the
+// user arranged by hand). A node is recognised by its id (a hash of its settings) plus name, then by id
+// alone (renamed by the provider), then by protocol + name when that pair is unique on both sides (the
+// provider rotated the server or the credentials). Nodes that are really new go to the end, in the
+// provider's order; nodes that are gone simply drop out.
+function _keepNodeOrder(previous, nodes) {
+    const rank = new Map();             // node -> index in `previous`
+    const taken = new Set();
+    const match = (keyOf, uniqueOnly) => {
+        const olds = new Map(), news = new Map();
+        const add = (map, key, value) => map.has(key) ? map.get(key).push(value) : map.set(key, [value]);
+        previous.forEach((n, i) => { if (!taken.has(i)) add(olds, keyOf(n), i); });
+        nodes.forEach(n => { if (!rank.has(n)) add(news, keyOf(n), n); });
+        news.forEach((list, key) => {
+            const from = olds.get(key);
+            if (!from || (uniqueOnly && (from.length > 1 || list.length > 1))) return;
+            list.slice(0, from.length).forEach((n, i) => { rank.set(n, from[i]); taken.add(from[i]); });
+        });
+    };
+    match(n => JSON.stringify([n.id, n.name]));
+    match(n => n.id);
+    match(n => JSON.stringify([n.protocol, n.name]), true);
+    const at = n => rank.has(n) ? rank.get(n) : previous.length;
+    return nodes.slice().sort((a, b) => at(a) - at(b));     // stable: new nodes keep their order
 }
 
 function reloadCategory(category) {
@@ -2028,7 +2095,7 @@ function parseProxyUri(uri) {
 
 // Legacy rules use the first matching remark. New selections also store the
 // subscription and node IDs; their display names need not be unique.
-const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block'];
+const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block', 'drop'];
 
 function _nodeRemark(node) {
     return (node && (node.name || node.address)) || '';
@@ -2311,6 +2378,7 @@ function _mkCategoryLoadingRow() {
 function renderProfiles() {
     _migrateLegacyPolicyGroups();
     const container = document.getElementById('profiles-container');
+    _initLongPressSort(container);
     container.innerHTML = "";
     container.appendChild(_mkDirectNodeItem());
     const categories = Object.keys(profiles).filter(c => profiles[c]?.nodes?.length > 0 || profiles[c]?.custom || _subFetching.has(c));
@@ -2439,6 +2507,8 @@ function renderProfiles() {
             const isChain = node.protocol === 'chain';
             const item = document.createElement('div');
             item.className = `config-item${isSelected ? ' selected' : ''}`;
+            _attachLongPressSort(listNode, item,
+                (from, to) => dropNode(category, catData.nodes, from, to));
 
             // Chain nodes show hop labels instead of address:port
             const isGroup = _isGroupNode(node);
@@ -4732,8 +4802,13 @@ function _switchTabNow(tabId, evt) {
 let _aboutInited = false;
 
 function onAboutTabOpened() {
+    if (!_donorsLoaded) loadDonors();      // tried again on the next visit until it succeeds
     if (_aboutInited) return;
     _aboutInited = true;
+
+    document.getElementById('donate-bank-name').textContent = DONATE_BANK.bank;
+    document.getElementById('donate-bank-account').textContent = DONATE_BANK.account;
+    document.getElementById('donate-bank-holder').textContent = DONATE_BANK.holder;
 
     document.querySelectorAll('[data-about-link]').forEach(el => {
         const url = ABOUT_LINKS[el.dataset.aboutLink];
@@ -4750,6 +4825,82 @@ function onAboutTabOpened() {
         document.getElementById('about-version').textContent = version;
         document.getElementById('about-version-row').hidden = false;
     });
+}
+
+function copyDonateAccount() {
+    navigator.clipboard.writeText(DONATE_BANK.account)
+        .then(() => showToast(t('about_donate_copied'), 'success'))
+        .catch(() => showToast(t('about_donate_copy_failed'), 'error'));
+}
+
+let _donorsLoaded = false;
+let _donorsLoading = false;
+
+// Returns [{ name, amount, link }] in file order, or null when the body is not a donor list.
+function parseDonors(body) {
+    let data;
+    try { data = JSON.parse(body); } catch (e) { return null; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    return Object.entries(data).map(([name, value]) => {
+        const info = value && typeof value === 'object' ? value : { donated: value };
+        return {
+            name,
+            amount: typeof info.donated === 'string' ? info.donated : '',
+            link: typeof info.link === 'string' && /^https?:\/\/[^\s'"]+$/i.test(info.link) ? info.link : ''
+        };
+    });
+}
+
+// The list is downloaded text: it only ever reaches the page through textContent and a checked href.
+function renderDonors(donors) {
+    const list = document.getElementById('donor-list');
+    list.textContent = '';
+    donors.forEach(donor => {
+        const row = document.createElement(donor.link ? 'a' : 'div');
+        row.className = 'about-donor';
+        if (donor.link) {
+            row.href = donor.link;
+            row.addEventListener('click', (e) => openExternalLink(e, row));
+        }
+        const name = document.createElement('span');
+        name.className = 'about-donor-name';
+        name.textContent = donor.name;
+        const amount = document.createElement('span');
+        amount.className = 'about-donor-amount';
+        amount.textContent = donor.amount;
+        row.appendChild(name);
+        row.appendChild(amount);
+        list.appendChild(row);
+    });
+}
+
+async function loadDonors() {
+    if (_donorsLoading) return;
+    _donorsLoading = true;
+    const status = document.getElementById('donor-status');
+    const retry = document.getElementById('donor-retry');
+    const say = (key) => {
+        status.hidden = !key;
+        if (!key) return;
+        status.setAttribute('data-i18n', key);     // follows a language change
+        status.textContent = t(key);
+    };
+    retry.hidden = true;
+    say('about_donors_loading');
+    try {
+        const r = await httpRequest({ url: DONATION_LIST_URL, socks: await _socksIfRunning(), maxBytes: 1024 * 1024 });
+        const donors = r.ok ? parseDonors(r.body) : null;
+        if (!donors) {
+            say('about_donors_failed');
+            retry.hidden = false;
+            return;
+        }
+        renderDonors(donors);
+        say(donors.length ? '' : 'about_donors_empty');
+        _donorsLoaded = true;
+    } finally {
+        _donorsLoading = false;
+    }
 }
 
 // WebUI WebViews don't reliably hand target=_blank links to a browser, so go
@@ -5041,7 +5192,8 @@ function updateDnsSummary() {
     if (!el) return;
     const select = document.getElementById('set-dns-preset');
     const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
-    el.textContent = t('dns_summary', {
+    const auto = select && select.value === 'auto';
+    el.textContent = (auto ? t(`dns_preset_${resolveDnsPresetName('auto')}`) + ' · ' : '') + t('dns_summary', {
         direct: parseDnsEntries(s.directDns).length,
         domains: parseDnsEntries(s.directDnsDomains).length,
         proxy: parseDnsEntries(s.foreignDns).length,
@@ -5285,7 +5437,8 @@ function bindSettingsToFormView() {
     document.getElementById('set-localdns').checked = advSettings.localDns || false;
     document.getElementById('set-fakedns-local').checked = advSettings.fakeDnsLocal || false;
     document.getElementById('set-dns-preset').value =
-        Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset) ? advSettings.dnsPreset : 'custom';
+        advSettings.dnsPreset === 'auto' || Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset)
+            ? advSettings.dnsPreset : 'custom';
     syncDnsPreset();
     updateDnsGroupVisibility();
     
@@ -5293,6 +5446,7 @@ function bindSettingsToFormView() {
     document.getElementById('set-mux-connections').value = advSettings.mux_connections;
     toggleSubSettingField('set-mux', 'mux-sub-fields');
 
+    document.getElementById('set-auto-spoof').checked = !!advSettings.auto_spoof_sni;
     document.getElementById('set-fragment').checked = advSettings.fragment;
     document.getElementById('set-fragment-packets').value = advSettings.fragment_packets || "tlshello";
     document.getElementById('set-fragment-length').value = advSettings.fragment_length || "50-100";
@@ -5322,7 +5476,9 @@ function bindSettingsToFormView() {
     migrateLanBypassSetting();
     renderLanBypassList();
 
-    if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
+    // null/missing: never had rules. An empty array is the user's choice and stays.
+    if (advSettings.routingRules == null) advSettings.routingRules = buildRoutingPreset('auto');
+    else if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
     renderRoutingRules();
     syncDomainStrategyForm();
 
@@ -5369,6 +5525,7 @@ function saveAdvancedSettingsForm(isLangOnly = false) {
     advSettings.mux = document.getElementById('set-mux').checked;
     advSettings.mux_connections = parseInt(document.getElementById('set-mux-connections').value) || 8;
 
+    advSettings.auto_spoof_sni = document.getElementById('set-auto-spoof').checked;
     advSettings.fragment = document.getElementById('set-fragment').checked;
     advSettings.fragment_packets = document.getElementById('set-fragment-packets').value;
     advSettings.fragment_length = document.getElementById('set-fragment-length').value || "50-100";
@@ -5736,6 +5893,8 @@ function _startDragSort(e, container, item, itemSelector, opts) {
     };
 
     const tick = () => {
+        // The list was rebuilt underneath the drag (e.g. a background subscription update).
+        if (!item.isConnected) return finish(false);
         // Auto-scroll when the finger is near the top/bottom edge of the scroll area.
         const box = scroller === document.scrollingElement || scroller === document.documentElement
             ? { top: 0, bottom: window.innerHeight }
@@ -5765,6 +5924,7 @@ function _startDragSort(e, container, item, itemSelector, opts) {
         const toIndex = siblings().indexOf(item);
         if (commit && toIndex !== fromIndex && toIndex >= 0) opts.onDrop(fromIndex, toIndex);
         else if (toIndex !== fromIndex && opts.onCancel) opts.onCancel();
+        if (opts.onEnd) opts.onEnd();
     };
     const onUp = (ev) => { if (ev.pointerId === e.pointerId) finish(true); };
     // A cancel that fires only because the item was moved in the DOM must not end
@@ -5773,6 +5933,78 @@ function _startDragSort(e, container, item, itemSelector, opts) {
     document.addEventListener('pointermove', onMove, true);
     document.addEventListener('pointerup', onUp, true);
     document.addEventListener('pointercancel', onCancel, true);
+}
+
+// Node rows have no grip: holding a row still starts the drag, so a swipe over it still scrolls the page.
+const LONG_PRESS_MS = 400;
+const LONG_PRESS_SLOP = 10;         // px of finger jitter allowed while holding
+let _longPressDragging = false;
+let _longPressClickBlockUntil = 0;  // the release after a long press must not select the node
+
+function _initLongPressSort(container) {
+    if (container._longPressSortReady) return;
+    container._longPressSortReady = true;
+    // Once a drag has started the finger moves the row, not the page.
+    container.addEventListener('touchmove', (e) => {
+        if (_longPressDragging) e.preventDefault();
+    }, { passive: false });
+    container.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('.nodes-list .config-item')) e.preventDefault();
+    });
+    container.addEventListener('click', (e) => {
+        if (Date.now() < _longPressClickBlockUntil) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+}
+
+function _attachLongPressSort(list, item, onDrop) {
+    item.addEventListener('pointerdown', (e) => {
+        if (_longPressDragging || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        if (e.target.closest('.node-menu-container')) return;
+        _longPressClickBlockUntil = 0;
+        const { pointerId, clientX, clientY } = e;
+        const abort = () => {
+            clearTimeout(timer);
+            document.removeEventListener('pointermove', onMove, true);
+            document.removeEventListener('pointerup', abort, true);
+            document.removeEventListener('pointercancel', abort, true);
+        };
+        const onMove = (ev) => {
+            if (ev.pointerId === pointerId &&
+                Math.hypot(ev.clientX - clientX, ev.clientY - clientY) > LONG_PRESS_SLOP) abort();
+        };
+        const timer = setTimeout(() => {
+            abort();
+            if (!item.isConnected || _longPressDragging) return;
+            _longPressClickBlockUntil = Infinity;
+            _startDragSort({
+                currentTarget: item, pointerId, clientY, pointerType: e.pointerType, button: 0,
+                preventDefault() {}, stopPropagation() {}
+            }, list, item, '.config-item', {
+                onDrop,
+                onCancel: renderProfiles,
+                onEnd: () => {
+                    _longPressDragging = false;
+                    _longPressClickBlockUntil = Date.now() + 350;
+                }
+            });
+            _longPressDragging = item.classList.contains('drag-sorting');
+        }, LONG_PRESS_MS);
+        document.addEventListener('pointermove', onMove, true);
+        document.addEventListener('pointerup', abort, true);
+        document.addEventListener('pointercancel', abort, true);
+    });
+}
+
+// Moves one node inside its category. The array order is the display order and is what gets saved;
+// customOrder makes later subscription updates keep it (see _keepNodeOrder).
+function dropNode(category, nodes, from, to) {
+    const cat = profiles[category];
+    if (!cat || cat.nodes !== nodes || !nodes[from]) return renderProfiles();
+    const [moved] = nodes.splice(from, 1);
+    nodes.splice(to, 0, moved);
+    cat.customOrder = true;
+    saveProfiles();
+    renderProfiles();
 }
 
 // Moves one routing rule to a new position (drag & drop). The list re-renders
@@ -5801,9 +6033,9 @@ function dropCategory(order) {
     renderProfiles();
 }
 
-// A rule with "process" needs Android 10+ (the owner of a connection is looked up through
-// ConnectivityManager.getConnectionOwnerUid / the socket tables) and RouteOnly: without it, sniffing
-// rewrites the destination and the lookup can no longer find the app's socket.
+// A rule with "process" needs Android 10+: the owner of a connection is looked up through
+// ConnectivityManager.getConnectionOwnerUid / the socket tables. RouteOnly is not needed: Xray looks the
+// owner up with the original target, so sniffing cannot break it (XTLS/Xray-core#7623).
 function _ruleHasProcess(rule) {
     const p = rule && rule.process;
     if (Array.isArray(p)) return p.some(x => String(x).trim());
@@ -5814,16 +6046,8 @@ function _ruleMayNotWork(rule) {
     if (!_ruleHasProcess(rule)) return false;
     const k = window.ksu;
     const sdk = (k && typeof k.sdk === 'function') ? Number(k.sdk()) : NaN;
-    if (!isNaN(sdk) && sdk < 29) return true;
-    const cb = document.getElementById('set-routeonly');
-    const routeOnly = cb ? cb.checked : !!advSettings.routeOnly;
-    return !routeOnly;
+    return !isNaN(sdk) && sdk < 29;
 }
-
-// The RouteOnly switch changes the warning of every rule at once.
-document.addEventListener('change', (e) => {
-    if (e.target && e.target.id === 'set-routeonly') renderRoutingRules();
-});
 
 function renderRoutingRules() {
     const container = document.getElementById('routing-rules-container');
@@ -5999,6 +6223,7 @@ function _populateRuleOutboundSelect(rule = {}) {
     addOption(list, t('opt_outbound_proxy'), { outboundTag: 'proxy' }, builtin === 'proxy');
     addOption(list, t('opt_outbound_direct'), { outboundTag: 'direct' }, builtin === 'direct');
     addOption(list, t('opt_outbound_block'), { outboundTag: 'block' }, builtin === 'block');
+    addOption(list, t('opt_outbound_drop'), { outboundTag: 'drop' }, builtin === 'drop');
     for (const [name, cat] of Object.entries(profiles)) {
         const count = cat?.nodes?.filter(n => !_isGroupNode(n)).length;
         if (!count) continue;
@@ -6345,9 +6570,20 @@ function persistRoutingRules() {
 // included (a deliberate reset, unlike a preset import which keeps locked
 // rules). domainStrategy is a separate setting and is left alone.
 async function resetRoutingRulesToDefault() {
-    const ok = await showConfirm(t('confirm_reset_rules'));
+    // The preset picker lives in the confirm dialog only for this question.
+    const select = document.createElement('select');
+    select.id = 'reset-rules-preset';
+    select.style.cssText = 'width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;'
+        + 'color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);';
+    [['auto', t('dns_preset_auto')], ['global', t('dns_preset_global')], ['china', t('dns_preset_chinese')],
+     ['russia', t('dns_preset_russian')], ['iran', t('dns_preset_iranian')]]
+        .forEach(([value, label]) => select.add(new Option(label, value)));
+    const answer = showConfirm(t('confirm_reset_rules'));
+    document.getElementById('confirm-modal-message').after(select);
+    const ok = await answer;
+    select.remove();
     if (!ok) return;
-    advSettings.routingRules = JSON.parse(ROUTING_RULES_DEFAULTS_JSON);
+    advSettings.routingRules = buildRoutingPreset(select.value);
     renderRoutingRules();
     persistRoutingRules();
     showToast(t('toast_rules_reset'), 'success');

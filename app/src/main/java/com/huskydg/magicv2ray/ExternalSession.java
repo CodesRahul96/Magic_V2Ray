@@ -292,7 +292,7 @@ final class ExternalSession {
             "loglevel", "e:debug|info|warning|error|none", "sniffing", "b", "routeOnly", "b",
             "queryStrategy", "e:UseIP|UseIPv4|UseIPv6|UseSystem", "dnsViaProxy", "b", "hijackDns", "b",
             "mux", "b", "mux_connections", "i:1:1024",
-            "fragment", "b", "fragment_packets", "s:32", "fragment_length", "s:32", "fragment_interval", "s:32", "fragment_maxsplit", "s:32",
+            "fragment", "b", "fragment_packets", "s:32", "fragment_length", "s:32", "fragment_interval", "s:32", "fragment_maxsplit", "s:32", "auto_spoof_sni", "b",
             "tcpFastOpen", "b",
             "mtu", "i:1280:9000", "localDns", "b", "fakeDnsLocal", "b",
             "foreignDns", "s:4000", "directDns", "s:500", "directDnsDomains", "s:8000",
@@ -323,7 +323,7 @@ final class ExternalSession {
                     + "|^ext:[A-Za-z0-9_.-]{1,64}\\.dat:[A-Za-z0-9_.@!-]{1,100}$");
     private static final Pattern IP_RE = Pattern.compile("^[0-9A-Fa-f:.]{2,45}$");
     private static final Pattern CIDR_LIST_RE = Pattern.compile("^[0-9A-Fa-f:./\\s]*$");
-    private static final java.util.Set<String> BUILTIN_TAGS = new java.util.HashSet<>(java.util.Arrays.asList("proxy", "direct", "block"));
+    private static final java.util.Set<String> BUILTIN_TAGS = new java.util.HashSet<>(java.util.Arrays.asList("proxy", "direct", "block", "drop"));
     /**
      * API level 4: custom outbounds. A request defines extra nodes of its own ({@code routing.outbounds}) that rules can
      * target by name. They live in a namespace of their own ({@code ext:<name>} in the config), apart from the user's
