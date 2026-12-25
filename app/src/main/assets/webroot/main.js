@@ -1019,6 +1019,8 @@ function applyRunModeUi() {
     if (isPc) {
         // On PC/Linux, hide Android-only options instead of showing "Not available in non-root mode";
         // Upstream interface, Bypass network interface, and Bypass LAN are all supported by the PC engine.
+        const pcRow = document.getElementById('pc-proxymode-row');
+        if (pcRow) pcRow.style.display = '';
         ['set-enableipv6ula', 'set-allowtether', 'set-bypassvpn'].forEach(id => {
             const row = document.getElementById(id)?.closest('.setting-item-row');
             if (row) row.style.display = 'none';
@@ -1163,6 +1165,7 @@ function updateStatusDisplay(done) {
         if (errno !== 0) extReconcile();       // a session whose engine is gone is dropped
         badge.className = `status-badge ${errno === 0 ? 'active' : 'inactive'}`;
         _syncEngineToggleBtn(errno === 0);
+        _syncHeaderSpeedometer(errno === 0);
         // Tell the APK host, which shows the "proxy active" notification with the node name.
         try {
             if (window.ksu && typeof window.ksu.syncStatus === 'function') {
@@ -1426,6 +1429,58 @@ function _setEngineBusy(busy, label) {
 function toggleEnginePower() {
     if (_engineBusy) return;
     toggleService(_engineRunningState ? 'stop' : 'start');
+}
+
+let _hdrSpeedTimer = null;
+let _hdrSpeedPrev = null;
+function _fmtRate(bytesPerSec) {
+    if (bytesPerSec < 1024) return Math.round(bytesPerSec) + ' B/s';
+    if (bytesPerSec < 1048576) return (bytesPerSec / 1024).toFixed(1) + ' KB/s';
+    return (bytesPerSec / 1048576).toFixed(2) + ' MB/s';
+}
+function _pollHeaderSpeed() {
+    const pill = document.getElementById('header-speed-pill');
+    if (!pill || !_engineRunningState) return;
+    let raw = null;
+    try {
+        if (window.MV_REMOTE && typeof window.MV_REMOTE.trafficStats === 'function') {
+            raw = window.MV_REMOTE.trafficStats();
+        } else if (window.ksu && typeof window.ksu.trafficStats === 'function') {
+            raw = window.ksu.trafficStats();
+        }
+    } catch (e) { /* ignore */ }
+    if (!raw) { pill.hidden = true; return; }
+    let d = raw;
+    if (typeof raw === 'string') {
+        try { d = JSON.parse(raw); } catch (e) { return; }
+    }
+    if (!d || d.ok === false || typeof d.tx !== 'number' || typeof d.rx !== 'number') {
+        pill.hidden = true;
+        return;
+    }
+    const now = Date.now();
+    if (_hdrSpeedPrev && now > _hdrSpeedPrev.t && d.tx >= _hdrSpeedPrev.tx && d.rx >= _hdrSpeedPrev.rx) {
+        const dt = (now - _hdrSpeedPrev.t) / 1000;
+        const up = document.getElementById('header-speed-up');
+        const dn = document.getElementById('header-speed-down');
+        if (up) up.textContent = '↑ ' + _fmtRate((d.tx - _hdrSpeedPrev.tx) / dt);
+        if (dn) dn.textContent = '↓ ' + _fmtRate((d.rx - _hdrSpeedPrev.rx) / dt);
+        pill.hidden = false;
+    }
+    _hdrSpeedPrev = { tx: d.tx, rx: d.rx, t: now };
+}
+function _syncHeaderSpeedometer(running) {
+    const pill = document.getElementById('header-speed-pill');
+    if (!running) {
+        if (_hdrSpeedTimer) { clearInterval(_hdrSpeedTimer); _hdrSpeedTimer = null; }
+        _hdrSpeedPrev = null;
+        if (pill) pill.hidden = true;
+        return;
+    }
+    if (!_hdrSpeedTimer) {
+        _pollHeaderSpeed();
+        _hdrSpeedTimer = setInterval(_pollHeaderSpeed, 1000);
+    }
 }
 
 async function toggleService(action) {
@@ -5469,6 +5524,8 @@ function bindSettingsToFormView() {
     refreshUpstreamIfaceOptions(advSettings.upstreamIface);
     document.getElementById('set-allowtether').checked = advSettings.allowTether !== false;
     updateTetherOffloadWarning();
+    const pcModeSel = document.getElementById('set-pc-proxymode');
+    if (pcModeSel) pcModeSel.value = advSettings.pcProxyMode === 'system' ? 'system' : 'tun';
     document.getElementById('set-rootengine').value =
         (advSettings.rootEngine === 'bpf2socks' || advSettings.rootEngine === 'tproxy')
             ? advSettings.rootEngine : 'tun';
@@ -5572,6 +5629,8 @@ async function resetTrafficSettings() {
 // in memory from the last load/save of the Traffic form.
 function saveNetworkSettingsForm() {
     advSettings.networkMode = parseInt(document.getElementById('set-networkmode').value) || 0;
+    const pcModeSel = document.getElementById('set-pc-proxymode');
+    if (pcModeSel) advSettings.pcProxyMode = pcModeSel.value === 'system' ? 'system' : 'tun';
     advSettings.upstreamIface = sanitizeUpstreamIface(document.getElementById('set-upstreamiface').value);
     advSettings.enableIPv6 = document.getElementById('set-enableipv6').checked;
     advSettings.enableIPv6ULA = document.getElementById('set-enableipv6ula').checked;

@@ -44,12 +44,13 @@ func (r *ring) tail(n int) string {
 func (r *ring) clear() { r.mu.Lock(); r.b = nil; r.mu.Unlock() }
 
 type engine struct {
-	mu    sync.Mutex
-	iface string // real interface, noted before the TUN takes the default route
-	cmd   *exec.Cmd
-	done  chan struct{}
-	state string
-	log   ring
+	mu       sync.Mutex
+	iface    string // real interface, noted before the TUN takes the default route
+	cmd      *exec.Cmd
+	done     chan struct{}
+	state    string
+	sysProxy bool
+	log      ring
 }
 
 var core = &engine{state: "stopped"}
@@ -72,7 +73,7 @@ func (e *engine) start() error {
 		return nil
 	}
 	e.iface = physicalIface()
-	cfg, err := e.buildRunConfig()
+	cfg, sysProxy, err := e.buildRunConfig()
 	if err != nil {
 		return err
 	}
@@ -82,14 +83,18 @@ func (e *engine) start() error {
 		return err
 	}
 	done := make(chan struct{})
-	e.cmd, e.done, e.state = c, done, "running"
+	e.cmd, e.done, e.state, e.sysProxy = c, done, "running", sysProxy
 	go func() {
 		c.Wait()
 		e.mu.Lock()
+		wasSys := e.sysProxy
 		if e.cmd == c && e.state == "running" {
 			e.state = "crashed"
 		}
 		e.mu.Unlock()
+		if wasSys {
+			setSystemProxy(false, 0, 0)
+		}
 		close(done)
 	}()
 	select { // catch a config or permission error right away
@@ -97,15 +102,21 @@ func (e *engine) start() error {
 		e.state = "crashed"
 		return errors.New("xray exited, see the Xray log")
 	case <-time.After(700 * time.Millisecond):
+		if sysProxy {
+			setSystemProxy(true, 10809, 10808)
+		}
 		return nil
 	}
 }
 
 func (e *engine) stop() {
 	e.mu.Lock()
-	c, done := e.cmd, e.done
-	e.cmd, e.state = nil, "stopped"
+	c, done, sysProxy := e.cmd, e.done, e.sysProxy
+	e.cmd, e.state, e.sysProxy = nil, "stopped", false
 	e.mu.Unlock()
+	if sysProxy {
+		setSystemProxy(false, 0, 0)
+	}
 	if c == nil {
 		return
 	}
@@ -135,10 +146,10 @@ func readSettings() map[string]any {
 
 // buildRunConfig turns the WebUI's config (written for a TUN whose routes Android sets up)
 // into one where Xray manages the routes itself. config.v3.json is left untouched.
-func (e *engine) buildRunConfig() (string, error) {
+func (e *engine) buildRunConfig() (string, bool, error) {
 	raw, err := os.ReadFile(filepath.Join(dataDir, "config.v3.json"))
 	if err != nil {
-		return "", errors.New("no config yet: select a node first")
+		return "", false, errors.New("no config yet: select a node first")
 	}
 	s := readSettings()
 	var excluded []string
@@ -162,12 +173,13 @@ func (e *engine) buildRunConfig() (string, error) {
 	if v, ok := s["enableIPv6"].(bool); ok {
 		enableIPv6 = v
 	}
-	out, err := patchConfig(raw, excluded, lanProxy, bypassIPs, upstream, enableIPv6)
+	sysProxy := runtime.GOOS == "linux" && s["pcProxyMode"] == "system"
+	out, err := patchConfig(raw, excluded, lanProxy, bypassIPs, upstream, enableIPv6, sysProxy)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	p := filepath.Join(dataDir, "config.run.json")
-	return p, os.WriteFile(p, out, 0600)
+	return p, sysProxy, os.WriteFile(p, out, 0600)
 }
 
 // ifaceCIDRs resolves comma/whitespace-separated interface names to their IP subnet CIDRs.
@@ -188,7 +200,7 @@ func ifaceCIDRs(raw string) []string {
 	return out
 }
 
-func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream string, enableIPv6 bool) ([]byte, error) {
+func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream string, enableIPv6, sysProxy bool) ([]byte, error) {
 	var cfg map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -197,9 +209,23 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 	}
 	inbounds, _ := cfg["inbounds"].([]any)
 	var tunTag string
+	var kept []any
 	for _, v := range inbounds {
 		in, _ := v.(map[string]any)
 		if in == nil || in["protocol"] != "tun" {
+			kept = append(kept, v)
+			continue
+		}
+		tunTag, _ = in["tag"].(string)
+		if sysProxy {
+			sniff := in["sniffing"]
+			if sniff == nil {
+				sniff = map[string]any{"enabled": true, "destOverride": []string{"http", "tls", "quic"}}
+			}
+			kept = append(kept,
+				map[string]any{"tag": tunTag, "listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": true}, "sniffing": sniff},
+				map[string]any{"tag": tunTag + "-http", "listen": "127.0.0.1", "port": 10809, "protocol": "http", "settings": map[string]any{}, "sniffing": sniff},
+			)
 			continue
 		}
 		s, _ := in["settings"].(map[string]any)
@@ -207,7 +233,6 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 			s = map[string]any{}
 			in["settings"] = s
 		}
-		tunTag, _ = in["tag"].(string)
 		s["name"] = tunName
 		// Two halves instead of /0: they win over an existing default route whatever its metric.
 		gateway, routes := []string{"198.18.0.1/16"}, []string{"0.0.0.0/1", "128.0.0.0/1"}
@@ -224,7 +249,9 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 		if runtime.GOOS == "windows" {
 			s["autoSystemWfpBlockLeak"] = []string{"dns", "misconfigtun"}
 		}
+		kept = append(kept, in)
 	}
+	cfg["inbounds"] = kept
 	if tunTag == "" {
 		return nil, errors.New("the config has no tun inbound")
 	}

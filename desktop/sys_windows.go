@@ -24,3 +24,5 @@ func tunCounters() (tx, rx uint64, ok bool) {
 	}
 	return row.OutOctets, row.InOctets, true
 }
+
+func setSystemProxy(bool, int, int) {}

@@ -279,6 +279,7 @@ let advSettings = {
     networkMode: 0,
     allowTether: true,
     rootEngine: "tun",
+    pcProxyMode: "tun",
     bpfToken: "",
     // Network tab, "Share proxy via Shizuku" (non-root only). Read by the app (NonRootEnv.settings).
     shizukuShareWifi: true,

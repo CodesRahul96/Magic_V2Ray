@@ -96,9 +96,16 @@
             </div>
             <div class="header-top-row">
               <div style="flex: 1; min-width: 0;">
-                <div class="status-badge" id="service-status" role="button" tabindex="0"
-                        onclick="openProxyInfo()"
-                        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProxyInfo();}">Status: Checking...</div>
+                <div class="status-row-top">
+                    <div class="status-badge" id="service-status" role="button" tabindex="0"
+                            onclick="openProxyInfo()"
+                            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openProxyInfo();}">Status: Checking...</div>
+                    <div class="speed-pill" id="header-speed-pill" hidden>
+                        <span class="speed-up" id="header-speed-up">↑ 0 B/s</span>
+                        <span class="speed-sep">·</span>
+                        <span class="speed-down" id="header-speed-down">↓ 0 B/s</span>
+                    </div>
+                </div>
                 <div class="status-ip" id="status-ip" data-i18n="status_ip_hint">Tap the status to check</div>
               </div>
             </div>
@@ -475,6 +482,13 @@
                             <label for="set-enableipv6ula"><span data-i18n="lbl_enableipv6ula">Advertise IPv6 to apps</span><small data-i18n="desc_enableipv6ula">Adds a local-only IPv6 (ULA) address to the active network interface so apps believe IPv6 works and use it. Traffic is still carried by Xray. Needed when the real network has no IPv6.</small></label>
                             <input type="checkbox" id="set-enableipv6ula">
                         </div>
+                    </div>
+                    <div class="setting-item-row toggle-row" id="pc-proxymode-row" style="display:none;">
+                        <label for="set-pc-proxymode"><span>Proxy mode (Desktop)</span><small>TUN routes all system traffic. System Proxy uses local SOCKS5/HTTP (zero-TUN overhead, 1 Gbps+).</small></label>
+                        <select id="set-pc-proxymode">
+                            <option value="tun">TUN (System-wide)</option>
+                            <option value="system">System Proxy (Ultra-fast)</option>
+                        </select>
                     </div>
                     <div class="setting-item-row toggle-row">
                         <label for="set-rootengine"><span data-i18n="lbl_rootengine">Root engine</span><small data-i18n="desc_rootengine">Choose the approach that will proxy your traffic</small></label>

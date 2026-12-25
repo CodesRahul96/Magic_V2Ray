@@ -30,3 +30,25 @@ func tunCounters() (tx, rx uint64, ok bool) {
 	}
 	return
 }
+
+// setSystemProxy configures GNOME / Zorin OS desktop proxy settings when running in System Proxy mode.
+func setSystemProxy(on bool, httpPort, socksPort int) {
+	if _, err := exec.LookPath("gsettings"); err != nil {
+		return
+	}
+	run := func(args ...string) {
+		_ = exec.Command("gsettings", args...).Run()
+	}
+	if !on {
+		run("set", "org.gnome.system.proxy", "mode", "none")
+		return
+	}
+	run("set", "org.gnome.system.proxy.http", "host", "127.0.0.1")
+	run("set", "org.gnome.system.proxy.http", "port", strconv.Itoa(httpPort))
+	run("set", "org.gnome.system.proxy.https", "host", "127.0.0.1")
+	run("set", "org.gnome.system.proxy.https", "port", strconv.Itoa(httpPort))
+	run("set", "org.gnome.system.proxy.socks", "host", "127.0.0.1")
+	run("set", "org.gnome.system.proxy.socks", "port", strconv.Itoa(socksPort))
+	run("set", "org.gnome.system.proxy", "ignore-hosts", "['localhost', '127.0.0.0/8', '::1', '192.168.0.0/16', '10.0.0.0/8']")
+	run("set", "org.gnome.system.proxy", "mode", "manual")
+}

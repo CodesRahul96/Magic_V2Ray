@@ -8,7 +8,7 @@ import (
 func TestPatchConfig(t *testing.T) {
 	in := `{"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"mtu":1350}}],
 	"routing":{"rules":[{"port":"53","outboundTag":"dns-out"},{"outboundTag":"proxy"}]}}`
-	out, err := patchConfig([]byte(in), []string{"game.exe"}, []string{"192.168.0.0/16"}, []string{"100.64.0.0/10"}, "auto", true)
+	out, err := patchConfig([]byte(in), []string{"game.exe"}, []string{"192.168.0.0/16"}, []string{"100.64.0.0/10"}, "auto", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
