@@ -234,13 +234,6 @@ final class ApkInstaller {
         for (String u : urls) {
             if (!out.contains(u)) out.add(u);
         }
-        for (String u : urls) {
-            String host = hostOf(u);
-            if (host.equals("github.com") || host.endsWith(".githubusercontent.com")) {
-                String m = "https://gh-proxy.com/" + u;
-                if (!out.contains(m)) out.add(m);
-            }
-        }
         return out;
     }
 

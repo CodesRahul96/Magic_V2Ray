@@ -1509,7 +1509,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         fakeDnsLocal: false,
         domainStrategy: "AsIs",
         foreignDns: DEFAULT_FOREIGN_DNS,
-        directDns: "quic+local://223.5.5.5",
+        directDns: "1.1.1.1",
         directDnsDomains: DEFAULT_DIRECT_DNS_DOMAINS,
         routingRules: []
     };

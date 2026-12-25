@@ -62,7 +62,7 @@ final class UpdateChecker {
      */
     private static String[] updateUrls(JSONObject cur) {
         String u = cur.optString("name", "").startsWith(ALPHA_PREFIX) ? ALPHA_UPDATE_URL : UPDATE_URL;
-        return new String[]{u, "https://gh-proxy.com/" + u};
+        return new String[]{u};
     }
 
     /** Auto check is on until the user turns it off in App settings. */
@@ -261,9 +261,6 @@ final class UpdateChecker {
 
     /** The URL itself, then the same file through the proxy mirror when it is a raw.githubusercontent.com link. */
     private static String[] mirrors(String u) {
-        if (u.startsWith("https://raw.githubusercontent.com/")) {
-            return new String[]{u, "https://gh-proxy.com/" + u};
-        }
         return new String[]{u};
     }
 
