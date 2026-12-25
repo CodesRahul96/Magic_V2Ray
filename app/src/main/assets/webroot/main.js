@@ -1483,6 +1483,65 @@ function _syncHeaderSpeedometer(running) {
     }
 }
 
+let _stRunning = false;
+async function runSpeedTest() {
+    if (_stRunning) return;
+    _stRunning = true;
+    const btn = document.getElementById('btn-speedtest');
+    const big = document.getElementById('st-big-mbps');
+    const unit = document.getElementById('st-big-unit');
+    const bar = document.getElementById('st-progress');
+    const elPing = document.getElementById('st-ping');
+    const elDown = document.getElementById('st-down');
+    const elUp = document.getElementById('st-up');
+    if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
+    if (bar) bar.style.width = '10%';
+    if (elPing) elPing.textContent = '…';
+    if (elDown) elDown.textContent = '…';
+    if (elUp) elUp.textContent = '…';
+
+    const apiCall = (action) => new Promise((resolve) => {
+        if (window.MV_REMOTE && typeof window.MV_REMOTE.xhr === 'function') {
+            window.MV_REMOTE.xhr('POST', '/api/speedtest', { action, threads: 4 }, true, resolve);
+        } else {
+            resolve({ ok: false });
+        }
+    });
+
+    try {
+        if (unit) unit.textContent = 'ms (Ping)';
+        const p = await apiCall('ping');
+        if (p && p.ok && elPing) elPing.textContent = p.pingMs + ' ms';
+        else if (elPing) elPing.textContent = 'Err';
+        if (bar) bar.style.width = '30%';
+
+        if (unit) unit.textContent = 'Mbps ↓';
+        if (big) big.textContent = '…';
+        const d = await apiCall('down');
+        if (d && d.ok) {
+            const val = d.mbps.toFixed(1);
+            if (big) big.textContent = val;
+            if (elDown) elDown.textContent = val + ' Mbps';
+        } else if (elDown) {
+            elDown.textContent = 'Failed';
+        }
+        if (bar) bar.style.width = '70%';
+
+        if (unit) unit.textContent = 'Mbps ↑';
+        const u = await apiCall('up');
+        if (u && u.ok && elUp) {
+            elUp.textContent = u.mbps.toFixed(1) + ' Mbps';
+        } else if (elUp) {
+            elUp.textContent = 'Failed';
+        }
+        if (unit) unit.textContent = 'Mbps ↓';
+        if (bar) bar.style.width = '100%';
+    } finally {
+        _stRunning = false;
+        if (btn) { btn.disabled = false; btn.textContent = 'Run Speed Test'; }
+    }
+}
+
 async function toggleService(action) {
     // Stop while an external session runs = end it, which puts the node selected before it back.
     if (action === 'stop' && extState().active) {

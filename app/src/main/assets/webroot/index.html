@@ -1049,6 +1049,25 @@
 
         <!-- ===== Network Latency Monitor Tab ===== -->
         <div id="tab-latency" class="tab-content">
+            <section class="settings-group-box speedtest-card" id="speedtest-card">
+                <div class="speedtest-head">
+                    <div>
+                        <h4>Speed Test</h4>
+                        <small class="speedtest-sub">Multi-stream real throughput (Cloudflare Edge)</small>
+                    </div>
+                    <button type="button" class="btn btn-primary speedtest-btn" id="btn-speedtest" onclick="runSpeedTest()">Run Speed Test</button>
+                </div>
+                <div class="speedtest-hero">
+                    <span class="speedtest-big" id="st-big-mbps">0.0</span>
+                    <span class="speedtest-unit" id="st-big-unit">Mbps</span>
+                </div>
+                <div class="speedtest-bar"><div class="speedtest-bar-fill" id="st-progress"></div></div>
+                <div class="speedtest-stats">
+                    <div class="speedtest-stat"><span>Ping</span><b id="st-ping">— ms</b></div>
+                    <div class="speedtest-stat"><span>Download</span><b id="st-down">— Mbps</b></div>
+                    <div class="speedtest-stat"><span>Upload</span><b id="st-up">— Mbps</b></div>
+                </div>
+            </section>
             <section class="latency-panel">
                 <div class="latency-toolbar">
                     <div class="latency-toolbar-left">

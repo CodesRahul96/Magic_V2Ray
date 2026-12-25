@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -280,6 +282,7 @@ func routes(mux *http.ServeMux) {
 		tx, rx, up := tunCounters()
 		reply(w, 200, map[string]any{"ok": up, "iface": tunName, "tx": tx, "rx": rx})
 	})
+	mux.HandleFunc("POST /api/speedtest", speedtestHandler)
 	geoRoutes(mux)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -407,4 +410,113 @@ func httpFetch(w http.ResponseWriter, r *http.Request) {
 		text = base64.StdEncoding.EncodeToString(data)
 	}
 	reply(w, 200, map[string]any{"code": 0, "body": text, "meta": string(meta)})
+}
+
+// speedtestHandler runs multi-stream Ping, Download, or Upload speed tests via Cloudflare edge.
+func speedtestHandler(w http.ResponseWriter, r *http.Request) {
+	b := body(r)
+	action := str(b, "action")
+	threads := int(max(1, min(8, num(b, "threads"))))
+	if _, ok := b["threads"]; !ok {
+		threads = 4
+	}
+	tr := &http.Transport{MaxIdleConnsPerHost: threads * 2}
+	defer tr.CloseIdleConnections()
+	if socks := str(b, "socks"); socks != "" {
+		h, _, err := net.SplitHostPort(socks)
+		if ip := net.ParseIP(h); err == nil && ip != nil && ip.IsLoopback() {
+			tr.Proxy = http.ProxyURL(&url.URL{Scheme: "socks5", Host: socks})
+		}
+	}
+	client := &http.Client{Transport: tr, Timeout: 12 * time.Second}
+
+	switch action {
+	case "ping":
+		var best int64 = -1
+		for i := 0; i < 3; i++ {
+			t := time.Now()
+			req, _ := http.NewRequestWithContext(r.Context(), "GET", "https://speed.cloudflare.com/__down?bytes=0", nil)
+			res, err := client.Do(req)
+			if err == nil {
+				io.Copy(io.Discard, res.Body)
+				res.Body.Close()
+				ms := max(1, time.Since(t).Milliseconds())
+				if best < 0 || ms < best {
+					best = ms
+				}
+			}
+		}
+		reply(w, 200, map[string]any{"ok": best >= 0, "pingMs": best})
+
+	case "down":
+		var total atomic.Int64
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		start := time.Now()
+		var wg sync.WaitGroup
+		for i := 0; i < threads; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				buf := make([]byte, 64*1024)
+				for ctx.Err() == nil {
+					req, _ := http.NewRequestWithContext(ctx, "GET", "https://speed.cloudflare.com/__down?bytes=25000000", nil)
+					res, err := client.Do(req)
+					if err != nil {
+						return
+					}
+					for {
+						n, rerr := res.Body.Read(buf)
+						if n > 0 {
+							total.Add(int64(n))
+						}
+						if rerr != nil {
+							break
+						}
+					}
+					res.Body.Close()
+				}
+			}()
+		}
+		wg.Wait()
+		elapsed := max(0.05, time.Since(start).Seconds())
+		bytes := total.Load()
+		mbps := float64(bytes*8) / elapsed / 1e6
+		reply(w, 200, map[string]any{"ok": bytes > 0, "mbps": mbps, "bytes": bytes, "ms": int64(elapsed * 1000)})
+
+	case "up":
+		var total atomic.Int64
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		payload := make([]byte, 2*1024*1024) // 2 MB chunk per upload request
+		start := time.Now()
+		var wg sync.WaitGroup
+		for i := 0; i < threads; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for ctx.Err() == nil {
+					req, _ := http.NewRequestWithContext(ctx, "POST", "https://speed.cloudflare.com/__up", bytes.NewReader(payload))
+					req.ContentLength = int64(len(payload))
+					res, err := client.Do(req)
+					if err != nil {
+						return
+					}
+					io.Copy(io.Discard, res.Body)
+					res.Body.Close()
+					if res.StatusCode >= 200 && res.StatusCode < 300 {
+						total.Add(int64(len(payload)))
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		elapsed := max(0.05, time.Since(start).Seconds())
+		bytes := total.Load()
+		mbps := float64(bytes*8) / elapsed / 1e6
+		reply(w, 200, map[string]any{"ok": bytes > 0, "mbps": mbps, "bytes": bytes, "ms": int64(elapsed * 1000)})
+
+	default:
+		reply(w, 400, map[string]any{"ok": false, "error": "invalid action"})
+	}
 }

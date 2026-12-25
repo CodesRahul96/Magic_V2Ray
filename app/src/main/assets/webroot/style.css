@@ -4007,6 +4007,75 @@ select option {
 .speed-down { color: var(--md-success); }
 .speed-sep { opacity: .45; }
 
+/* Built-in Speed Test card */
+.speedtest-card {
+    margin-bottom: 16px;
+}
+.speedtest-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.speedtest-head h4 { margin: 0; }
+.speedtest-sub { color: var(--md-on-surface-variant); font-size: 12px; }
+.speedtest-btn {
+    width: auto !important;
+    margin-top: 0 !important;
+    padding: 8px 18px;
+    font-size: 13px;
+}
+.speedtest-hero {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 4px 0 10px;
+}
+.speedtest-big {
+    font-family: var(--md-font-display);
+    font-size: 40px;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--md-on-surface);
+    letter-spacing: -1px;
+}
+.speedtest-unit {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--md-primary);
+}
+.speedtest-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(var(--md-on-surface-rgb), 0.08);
+    overflow: hidden;
+    margin-bottom: 14px;
+}
+.speedtest-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--md-primary), var(--md-success));
+    transition: width .35s ease;
+}
+.speedtest-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+.speedtest-stat {
+    background: var(--md-surface-2);
+    border: 1px solid rgba(var(--md-on-surface-rgb), 0.07);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.speedtest-stat span { font-size: 11.5px; color: var(--md-on-surface-variant); }
+.speedtest-stat b { font-size: 15px; font-weight: 700; color: var(--md-on-surface); }
+
 /* Rich ambient background glow & frosted depth */
 body::before {
     content: '';
