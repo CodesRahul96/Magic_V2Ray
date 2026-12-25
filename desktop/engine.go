@@ -158,7 +158,11 @@ func (e *engine) buildRunConfig() (string, error) {
 	if mode, _ := s["upstreamIface"].(string); mode == "workaround" && e.iface != "" {
 		upstream = e.iface
 	}
-	out, err := patchConfig(raw, excluded, lanProxy, bypassIPs, upstream)
+	enableIPv6 := true
+	if v, ok := s["enableIPv6"].(bool); ok {
+		enableIPv6 = v
+	}
+	out, err := patchConfig(raw, excluded, lanProxy, bypassIPs, upstream, enableIPv6)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +188,7 @@ func ifaceCIDRs(raw string) []string {
 	return out
 }
 
-func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream string) ([]byte, error) {
+func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream string, enableIPv6 bool) ([]byte, error) {
 	var cfg map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -207,7 +211,7 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 		s["name"] = tunName
 		// Two halves instead of /0: they win over an existing default route whatever its metric.
 		gateway, routes := []string{"198.18.0.1/16"}, []string{"0.0.0.0/1", "128.0.0.0/1"}
-		if hasIPv6() { // adding v6 addresses fails on hosts with IPv6 disabled
+		if enableIPv6 && hasIPv6() { // adding v6 addresses fails on hosts with IPv6 disabled
 			gateway, routes = append(gateway, "fdfe:dcba:9876::1/64"), append(routes, "::/1", "8000::/1")
 		}
 		s["gateway"] = gateway
