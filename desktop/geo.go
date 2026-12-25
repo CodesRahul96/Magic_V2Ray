@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -103,6 +104,54 @@ func geoRoutes(mux *http.ServeMux) {
 		}
 		if os.Rename(src, filepath.Join(geoDir(), n)) != nil {
 			done(w, "FAIL_DL")
+			return
+		}
+		done(w, "OK")
+	})
+	mux.HandleFunc("POST /api/geo/chunk", func(w http.ResponseWriter, r *http.Request) {
+		b := body(r)
+		n := str(b, "name")
+		off := int64(num(b, "offset"))
+		last, _ := b["last"].(bool)
+		if !geoName.MatchString(n) || off < 0 {
+			done(w, "FAIL")
+			return
+		}
+		chunk, err := base64.StdEncoding.DecodeString(str(b, "data"))
+		if err != nil {
+			done(w, "FAIL")
+			return
+		}
+		stage := filepath.Join(dataDir, "geo_stage")
+		_ = os.MkdirAll(stage, 0700)
+		part := filepath.Join(stage, n+".part")
+		flags := os.O_CREATE | os.O_WRONLY
+		if off == 0 {
+			flags |= os.O_TRUNC
+		}
+		f, err := os.OpenFile(part, flags, 0600)
+		if err != nil {
+			done(w, "FAIL")
+			return
+		}
+		_, werr := f.WriteAt(chunk, off)
+		_ = f.Close()
+		if werr != nil {
+			done(w, "FAIL")
+			return
+		}
+		if !last {
+			reply(w, 200, map[string]any{"ok": true})
+			return
+		}
+		info, err := os.Stat(part)
+		if err != nil || info.Size() < 16 {
+			_ = os.Remove(part)
+			done(w, "FAIL_SIZE")
+			return
+		}
+		if os.Rename(part, filepath.Join(geoDir(), n)) != nil {
+			done(w, "FAIL")
 			return
 		}
 		done(w, "OK")
