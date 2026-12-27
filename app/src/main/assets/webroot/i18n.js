@@ -6197,6 +6197,10 @@ const i18n = {
         pinfo_server_checking: "परीक्षण हो रहा है...",
         pinfo_server_failed: "कोई प्रतिक्रिया नहीं",
         opt_outbound_drop: "drop",
+        grp_node_test: "सर्वर परीक्षण",
+        lbl_test_log: "सर्वर परीक्षण के बाद पॉपअप दिखाएं",
+        desc_test_log: "किसी श्रेणी पर TCPing, Check HTTP या Check IP पूरा होने पर विस्तृत लॉग खोलता है।",
+        hint_mux: "केवल VLESS और VMess। XTLS Vision के साथ केवल UDP मल्टीप्लेक्स होता है।",
     }
 };
 

@@ -180,7 +180,6 @@ func (e *engine) buildRunConfig() (string, bool, error) {
 		list, _ := os.ReadFile(filepath.Join(dataDir, "excludelist.txt"))
 		excluded = strings.Fields(strings.ReplaceAll(string(list), "\r", ""))
 	}
-<<<<<<< HEAD
 	var lanProxy []string
 	if rawLan, _ := s["lanProxyCidrs"].(string); rawLan != "" {
 		lanProxy = strings.Fields(rawLan)
@@ -263,7 +262,6 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 		if enableIPv6 && hasIPv6() { // adding v6 addresses fails on hosts with IPv6 disabled
 			gateway, routes = append(gateway, "fdfe:dcba:9876::1/64", "2001:db8:7872:6179::1/64"), append(routes, "::/1", "8000::/1")
 		}
-		}
 		s["gateway"] = gateway
 		s["dns"] = []string{"1.1.1.1"} // hijacked by the config's port-53 rule
 		s["autoSystemRoutingTable"] = routes
@@ -317,7 +315,7 @@ func patchConfig(raw []byte, excluded, lanProxy, bypassIPs []string, upstream st
 			},
 		}
 	}
-	if !ipv6 {
+	if !enableIPv6 {
 		dropIPv6(cfg, tunTag)
 	}
 	return json.MarshalIndent(cfg, "", "  ")

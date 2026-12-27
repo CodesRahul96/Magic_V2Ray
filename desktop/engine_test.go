@@ -29,7 +29,7 @@ func TestPatchConfig(t *testing.T) {
 func TestPatchConfigIPv6(t *testing.T) {
 	in := []byte(`{"inbounds":[{"tag":"tun-in","protocol":"tun"}]}`)
 	for _, on := range []bool{false, true} {
-		out, err := patchConfig(in, nil, on)
+		out, err := patchConfig(in, nil, nil, nil, "auto", on, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +37,7 @@ func TestPatchConfigIPv6(t *testing.T) {
 		if strings.Contains(s, "2001:db8:7872:6179::1/64") != (on && hasIPv6()) ||
 			strings.Contains(s, "fdfe:dcba:9876::1/64") != (on && hasIPv6()) ||
 			strings.Contains(s, `"outboundTag": "drop"`) == on ||
-			strings.Contains(s, "8000::/1") != hasIPv6() {
+			strings.Contains(s, "8000::/1") != (on && hasIPv6()) {
 			t.Fatal(on, s)
 		}
 	}
