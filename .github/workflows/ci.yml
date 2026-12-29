@@ -421,6 +421,8 @@ jobs:
           cache-dependency-path: |
             core/xray-core/go.sum
             desktop/go.sum
+      - name: Install GTK/WebKit dev packages
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Build tarballs
         run: |
           set -e

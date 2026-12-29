@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"os/user"
+	osuser "os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -117,7 +117,7 @@ func main() {
 	cfgDir, _ := os.UserConfigDir()
 	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
 		if su := os.Getenv("SUDO_USER"); su != "" {
-			if u, err := user.Lookup(su); err == nil && u.HomeDir != "" {
+			if u, err := osuser.Lookup(su); err == nil && u.HomeDir != "" {
 				cfgDir = filepath.Join(u.HomeDir, ".config")
 			}
 		}

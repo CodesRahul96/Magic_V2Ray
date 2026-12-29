@@ -1,6 +1,6 @@
-//go:build linux
+//go:build linux && cgo
 
-// Linux: native GTK3 + WebKit2GTK window (or -headless for terminal/browser mode).
+// Linux (with CGO + GTK3/WebKit2GTK): native window (or -headless for terminal/browser mode).
 package main
 
 /*

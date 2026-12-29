@@ -1,6 +1,6 @@
-//go:build !windows && !linux
+//go:build !windows && !(linux && cgo)
 
-// Other OSes: no native window yet, so the WebUI is served on 127.0.0.1.
+// Other OSes / non-CGO Linux: no native window, so the WebUI is served on 127.0.0.1.
 package main
 
 import (

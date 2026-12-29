@@ -14,7 +14,9 @@ if [ "$os" = windows ]; then
     go mod download golang.org/x/sys github.com/wailsapp/go-webview2
 fi
 cgo=0
-[ "$os" = linux ] && cgo=1
+if [ "$os" = linux ] && [ "$arch" = "$(go env GOARCH)" ] && command -v pkg-config >/dev/null 2>&1 && pkg-config --exists gtk+-3.0 webkit2gtk-4.1; then
+    cgo=1
+fi
 GOOS=$os GOARCH=$arch CGO_ENABLED=$cgo go build -mod=mod -trimpath -ldflags="$gui -X 'main.version=$ver'" -o "$out/magicv2ray-pc$ext" .
 (cd ../core/xray-core && GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$out/xray$ext" ./main)
 cp -r ../app/src/main/assets/webroot "$out/"
