@@ -4993,13 +4993,8 @@ function _switchTabNow(tabId, evt) {
 let _aboutInited = false;
 
 function onAboutTabOpened() {
-    if (!_donorsLoaded) loadDonors();      // tried again on the next visit until it succeeds
     if (_aboutInited) return;
     _aboutInited = true;
-
-    document.getElementById('donate-bank-name').textContent = DONATE_BANK.bank;
-    document.getElementById('donate-bank-account').textContent = DONATE_BANK.account;
-    document.getElementById('donate-bank-holder').textContent = DONATE_BANK.holder;
 
     document.querySelectorAll('[data-about-link]').forEach(el => {
         const url = ABOUT_LINKS[el.dataset.aboutLink];
