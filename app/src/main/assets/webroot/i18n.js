@@ -1045,6 +1045,10 @@ const i18n = {
         warn_plain_trojan: "⚠ Node {name} uses Trojan without TLS.\nTrojan has no encryption of its own, so traffic between this device and the server is sent in plaintext: anyone on the path (ISP, Wi-Fi, carrier) can read it, including destinations and the password, and the protocol is easy to fingerprint and block. Only continue if the link is trusted (LAN / private network).",
         confirm_ok: "OK",
         confirm_cancel: "Cancel",
+        edit_unsaved_msg: "Save changes to this server before leaving?",
+        edit_unsaved_save: "Save",
+        edit_unsaved_discard: "Discard",
+        edit_unsaved_keep: "Keep editing",
     },
     zh: {
         tab_dashboard: "仪表盘",
@@ -2092,6 +2096,10 @@ const i18n = {
         warn_plain_trojan: "⚠ 节点 {name} 使用的是未启用 TLS 的 Trojan。\nTrojan 本身不提供加密，本机与服务器之间的流量以明文传输：路径上的任何人（运营商、Wi-Fi、网络提供商）都能读取，包括访问目标和密码，且该协议特征明显、容易被识别和封锁。仅在链路可信（局域网/专用网络）时继续。",
         confirm_ok: "确定",
         confirm_cancel: "取消",
+        edit_unsaved_msg: "退出前保存对此服务器的更改？",
+        edit_unsaved_save: "保存",
+        edit_unsaved_discard: "不保存",
+        edit_unsaved_keep: "继续编辑",
     },
     "zh-tw": {
         tab_dashboard: "儀表板",
@@ -3139,6 +3147,10 @@ const i18n = {
         warn_plain_trojan: "⚠ 節點 {name} 使用的是未啟用 TLS 的 Trojan。\nTrojan 本身不提供加密，本機與伺服器之間的流量以明文傳輸：路徑上的任何人（電信業者、Wi-Fi、網路供應商）都能讀取，包括存取目標與密碼，且此協定特徵明顯、容易被辨識與封鎖。僅在連線可信（區域網路／專用網路）時繼續。",
         confirm_ok: "確定",
         confirm_cancel: "取消",
+        edit_unsaved_msg: "退出前儲存對此伺服器的變更？",
+        edit_unsaved_save: "儲存",
+        edit_unsaved_discard: "不儲存",
+        edit_unsaved_keep: "繼續編輯",
     },
     vi: {
         tab_dashboard: "Bảng điều khiển",
@@ -4186,6 +4198,10 @@ const i18n = {
         warn_plain_trojan: "⚠ Node {name} dùng Trojan không có TLS.\nTrojan không tự mã hóa, nên lưu lượng giữa thiết bị và server được gửi dạng plaintext: bất kỳ ai trên đường đi (nhà mạng, Wi-Fi, ISP) đều đọc được, kể cả đích truy cập và mật khẩu, và giao thức này rất dễ bị nhận diện, chặn. Chỉ tiếp tục nếu đường truyền đáng tin (mạng LAN / mạng riêng).",
         confirm_ok: "Đồng ý",
         confirm_cancel: "Hủy",
+        edit_unsaved_msg: "Lưu thay đổi của máy chủ này trước khi thoát?",
+        edit_unsaved_save: "Lưu",
+        edit_unsaved_discard: "Không lưu",
+        edit_unsaved_keep: "Tiếp tục sửa",
     },
     ru: {
         tab_dashboard: "Панель управления",
@@ -5195,6 +5211,10 @@ const i18n = {
         warn_plain_trojan: "⚠ Узел {name} использует Trojan без TLS.\nУ Trojan нет собственного шифрования, поэтому трафик между этим устройством и сервером передаётся в открытом виде: любой на пути (провайдер, Wi-Fi, оператор) может его прочитать, включая назначения и пароль, а протокол легко распознать и заблокировать. Продолжайте только если канал доверенный (LAN / частная сеть).",
         confirm_ok: "ОК",
         confirm_cancel: "Отмена",
+        edit_unsaved_msg: "Сохранить изменения сервера перед выходом?",
+        edit_unsaved_save: "Сохранить",
+        edit_unsaved_discard: "Не сохранять",
+        edit_unsaved_keep: "Продолжить редактирование",
     },
     hi: {
         tab_dashboard: "डैशबोर्ड",
@@ -6201,6 +6221,10 @@ const i18n = {
         lbl_test_log: "सर्वर परीक्षण के बाद पॉपअप दिखाएं",
         desc_test_log: "किसी श्रेणी पर TCPing, Check HTTP या Check IP पूरा होने पर विस्तृत लॉग खोलता है।",
         hint_mux: "केवल VLESS और VMess। XTLS Vision के साथ केवल UDP मल्टीप्लेक्स होता है।",
+        edit_unsaved_msg: "बंद करने से पहले नोड में किए गए बदलाव सहेजें?",
+        edit_unsaved_save: "सहेजें",
+        edit_unsaved_discard: "छोड़ें",
+        edit_unsaved_keep: "संपादन जारी रखें",
     }
 };
 
@@ -7206,5 +7230,9 @@ i18n.fa = Object.assign({}, i18n.en, {
     warn_plain_vless_ok: "به هر حال وصل شو",
     warn_plain_trojan: "⚠ نود {name} از Trojan بدون TLS استفاده می‌کند.\nTrojan رمزنگاری مستقل ندارد، بنابراین ترافیک بین این دستگاه و سرور بدون رمز فرستاده می‌شود: هرکسی در مسیر (ارائه‌دهندهٔ اینترنت، Wi-Fi، اپراتور) می‌تواند آن را، از جمله مقصدها و گذرواژه، بخواند و این پروتکل به‌راحتی شناسایی و مسدود می‌شود. فقط اگر به مسیر اعتماد دارید (شبکهٔ محلی / خصوصی) ادامه دهید.",
     confirm_ok: "تأیید",
-    confirm_cancel: "انصراف"
+    confirm_cancel: "انصراف",
+    edit_unsaved_msg: "پیش از خروج، تغییرات این سرور ذخیره شود؟",
+    edit_unsaved_save: "ذخیره",
+    edit_unsaved_discard: "ذخیره نکن",
+    edit_unsaved_keep: "ادامه ویرایش"
 });
